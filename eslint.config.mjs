@@ -17,6 +17,9 @@ const eslintConfig = defineConfig([
     "blob-report/**",
     "playwright/.cache/**",
     "next-env.d.ts",
+    // Windows app workspace: downloaded runtimes and local test data.
+    ".desktop/**",
+    "desktop-dist/**",
   ]),
 ]);
 

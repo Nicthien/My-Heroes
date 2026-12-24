@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { DISPLAY_PREFERENCE_EVENT, getSavedFpsDisplay } from "@/lib/settings/displayPreferences";
 import { fetchWithSupabaseAuth, useSession } from "@/lib/auth/client";
 import { version as APP_VERSION } from "../../../../package.json";
+import { isLocalMode } from "@/lib/config/supabaseEnv";
 import { ReportBugModal } from "@/components/ReportBugModal";
 import { useDevPanel } from "./useDevPanel";
 import { useTurnNotifications } from "./useTurnNotifications";
@@ -1368,12 +1369,14 @@ export function HUDContent() {
                   onClick: () => window.open("/guide", "_blank", "noopener,noreferrer"),
                   dataTestId: "menu-guide",
                 },
-                {
-                  key: "report",
-                  label: t("dashboard.report.button"),
-                  onClick: () => setReportOpen(true),
-                  dataTestId: "menu-report",
-                },
+                ...(isLocalMode()
+                  ? []
+                  : [{
+                      key: "report",
+                      label: t("dashboard.report.button"),
+                      onClick: () => setReportOpen(true),
+                      dataTestId: "menu-report",
+                    } satisfies GameMenuItem]),
                 ...(session?.user?.isGuest
                   ? [{
                       key: "guest-convert",

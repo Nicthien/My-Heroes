@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LandingPage } from "@/components/landing/LandingPage";
+import { redirectToLocalSession } from "@/lib/config/localMode";
 import { getSiteUrl } from "@/lib/seo/site";
 
 const title = "My Heroes — Jeu de stratégie fantasy gratuit en ligne";
@@ -80,7 +81,9 @@ const structuredData = {
   ],
 };
 
-export default function HomePage() {
+export default async function HomePage() {
+  await redirectToLocalSession();
+
   return (
     <>
       <script

@@ -38,7 +38,7 @@ import type { AiContext, AiDecision, AiGame, AiHero, AiObjective, AiPlayer } fro
 const AI_TURN_START_DELAY_MS = 500;
 const AI_MOVE_DELAY_MS = 450;
 const AI_TURN_END_DELAY_MS = 2300;
-const AI_RUNNER_LOCK_STALE_MS = 45_000;
+export const AI_RUNNER_LOCK_STALE_MS = 45_000;
 const MAX_HERO_OBJECTIVES_PER_TURN = 16;
 
 export async function runAiTurnsUntilHuman(supabase: SupabaseAdmin, gameId: string) {

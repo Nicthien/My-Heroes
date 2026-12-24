@@ -57,3 +57,7 @@ tmp-*
 /blob-report/
 /playwright/.cache/
 
+
+# Windows app workspace
+/.desktop/
+/desktop-dist/

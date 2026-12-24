@@ -17,6 +17,8 @@ export type PublicRuntimeConfig = {
   supabaseAnonKey: string;
   /** Cloudflare Turnstile site key. Public; empty disables CAPTCHA for local/test installs. */
   turnstileSiteKey: string;
+  /** True inside the Windows app: one local player, no online account or service. */
+  localMode: boolean;
 };
 
 /** Global on `window` carrying the runtime public config injected by the server. */
@@ -57,11 +59,27 @@ export function getBrowserTurnstileSiteKey(): string {
   return "";
 }
 
+/** Windows app only: address that opens the local player's session. Empty on the web. */
+export function getLocalSessionUrl(): string {
+  return process.env.LOCAL_SESSION_URL || "";
+}
+
+export function isLocalMode(): boolean {
+  if (typeof window !== "undefined") return Boolean(window[RUNTIME_CONFIG_GLOBAL]?.localMode);
+  return Boolean(getLocalSessionUrl());
+}
+
+/** A friend's browser showing the games of someone else's Windows app. Browser only. */
+export function isLocalFriend(): boolean {
+  return isLocalMode() && typeof window !== "undefined" && window.location.hostname !== "127.0.0.1";
+}
+
 /** The public subset that is safe to inject into the page for the browser. */
 export function getServerPublicConfig(): PublicRuntimeConfig {
   return {
     supabaseUrl: getSupabaseUrl(),
     supabaseAnonKey: getSupabaseAnonKey(),
     turnstileSiteKey: getTurnstileSiteKey(),
+    localMode: isLocalMode(),
   };
 }

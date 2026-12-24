@@ -22,6 +22,19 @@ export async function register() {
     }
   };
 
+  const resumeAiTurns = async () => {
+    try {
+      const [{ resumeInterruptedAiTurns }, { createAdminClient }] = await Promise.all([
+        import("@/lib/game/ai/resume-interrupted"),
+        import("@/lib/supabase/admin"),
+      ]);
+      await resumeInterruptedAiTurns(createAdminClient());
+    } catch (error) {
+      console.warn("interrupted AI turns could not be resumed", error);
+    }
+  };
+
+  void resumeAiTurns();
   void runCleanup();
   const interval = setInterval(() => void runCleanup(), 60_000);
   interval.unref();

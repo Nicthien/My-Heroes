@@ -64,7 +64,7 @@ function parseMigrationName(file) {
   return { version: match[1], name: match[2], file };
 }
 
-async function listMigrationFiles() {
+export async function listMigrationFiles() {
   const entries = await readdir(MIGRATIONS_DIR);
   return entries
     .map(parseMigrationName)
@@ -96,6 +96,8 @@ async function appliedVersions(sql) {
  * @param {"apply"|"status"|"baseline"} [options.mode="apply"]
  * @param {string} [options.databaseUrl=process.env.SUPABASE_DB_URL]
  * @param {boolean} [options.required=false] throw when no databaseUrl is set
+ * @param {string[]} [options.versions] only consider these versions (rebuilds the
+ *   schema an older Windows save was made with)
  */
 export async function runMigrations(options = {}) {
   const mode = options.mode ?? "apply";
@@ -123,7 +125,7 @@ export async function runMigrations(options = {}) {
     await waitForDatabase(sql);
     await ensureTrackingTable(sql);
     const applied = await appliedVersions(sql);
-    const all = await listMigrationFiles();
+    const all = (await listMigrationFiles()).filter((m) => !options.versions || options.versions.includes(m.version));
     const pending = all.filter((m) => !applied.has(m.version));
 
     if (pending.length === 0) {

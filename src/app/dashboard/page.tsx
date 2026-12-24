@@ -51,6 +51,9 @@ import { ReportBugModal, BugIcon } from "@/components/ReportBugModal";
 import { Leaderboard } from "./Leaderboard";
 import { RenderPerformanceWarning } from "./RenderPerformanceWarning";
 import type { LeaderboardEntry } from "@/app/api/leaderboard/route";
+import { isLocalFriend, isLocalMode } from "@/lib/config/supabaseEnv";
+import { LocalFriends } from "./LocalFriends";
+import { LocalSaves } from "./LocalSaves";
 import { GuestAccountConversionModal } from "@/components/auth/GuestAccountConversionModal";
 
 interface PlayerInfo {
@@ -190,6 +193,7 @@ function DashboardContent() {
   const [showJoin, setShowJoin] = useState(false);
   const [joinStep, setJoinStep] = useState<1 | 2>(1);
   const [showOptions, setShowOptions] = useState(false);
+  const [showFriends, setShowFriends] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
   const [showGuestConversion, setShowGuestConversion] = useState(false);
@@ -304,6 +308,8 @@ function DashboardContent() {
   const previewTemplateLabel = previewMap?.templateId ?? selectedTemplateId;
   const isAdmin = session?.user?.role === "admin";
   const isGuest = Boolean(session?.user?.isGuest);
+  const localMode = isLocalMode();
+  const localFriend = isLocalFriend();
   const mustChangePassword = Boolean(session?.user?.mustChangePassword);
   const generateRandomSeed = () => {
     setSeed(randomSeedValue());
@@ -378,6 +384,7 @@ function DashboardContent() {
   }, [fetchWithAuth, parseJsonResponse]);
 
   const loadLeaderboard = useCallback(async () => {
+    if (isLocalMode()) return;
     const response = await fetchWithAuth("/api/leaderboard", { cache: "no-store" });
     if (!response.ok) {
       console.warn("loadLeaderboard failed", response.status);
@@ -401,7 +408,10 @@ function DashboardContent() {
   }, [fetchWithAuth, parseJsonResponse]);
 
   useEffect(() => {
-    if (status === "unauthenticated") router.push("/auth/login");
+    if (status !== "unauthenticated") return;
+    // The local session is opened by another address, which needs a full page load.
+    if (isLocalMode()) window.location.assign("/auth/login");
+    else router.push("/auth/login");
   }, [status, router]);
 
   useEffect(() => {
@@ -737,7 +747,16 @@ function DashboardContent() {
             >
               {t("dashboard.newGame")}
             </button>
-            {!isAdmin && (
+            {localMode && !localFriend && (
+              <button
+                type="button"
+                onClick={() => { setShowFriends(true); setShowCreate(false); setShowJoin(false); setShowOptions(false); setShowRmgPreview(false); }}
+                className="touch-target rounded-lg border border-emerald-400/60 bg-gradient-to-b from-emerald-600 to-emerald-800 px-4 py-3 font-black uppercase tracking-wider text-emerald-50 shadow-[inset_0_0_0_1px_rgba(110,231,183,0.3)] transition hover:from-emerald-500 hover:to-emerald-700 sm:px-6"
+              >
+                {t("friends.button")}
+              </button>
+            )}
+            {!isAdmin && (!localMode || localFriend) && (
               <button
                 onClick={() => { setJoinStep(1); setShowJoin(true); setShowCreate(false); setShowOptions(false); setShowRmgPreview(false); loadOpenGames().catch(() => setOpenGames([])); }}
                 className="touch-target rounded-lg border border-emerald-400/60 bg-gradient-to-b from-emerald-600 to-emerald-800 px-4 py-3 font-black uppercase tracking-wider text-emerald-50 shadow-[inset_0_0_0_1px_rgba(110,231,183,0.3)] transition hover:from-emerald-500 hover:to-emerald-700 sm:px-6"
@@ -753,7 +772,7 @@ function DashboardContent() {
             >
               <BookIcon />
             </Link>
-            <button
+            {!localMode && <button
               type="button"
               onClick={() => {
                 setShowReport(true);
@@ -767,7 +786,7 @@ function DashboardContent() {
               className="touch-target flex h-12 w-full items-center justify-center rounded-lg border border-red-500/50 bg-stone-950/80 text-red-300/85 transition hover:border-red-400/70 hover:text-red-200 sm:w-12"
             >
               <BugIcon />
-            </button>
+            </button>}
             {!isGuest && <button
               type="button"
               onClick={openOptions}
@@ -777,7 +796,7 @@ function DashboardContent() {
             >
               <GearIcon />
             </button>}
-            <button
+            {(!localMode || localFriend) && <button
               type="button"
               onClick={() => signOut().catch((error) => {
                 console.error(error);
@@ -790,7 +809,7 @@ function DashboardContent() {
               className="touch-target flex h-12 w-full items-center justify-center rounded-lg border border-amber-700/50 bg-stone-950/80 text-amber-200/80 transition hover:border-amber-400/60 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50 sm:w-12"
             >
               <SignOutIcon />
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -917,7 +936,7 @@ function DashboardContent() {
                       required
                     />
                   </div>
-                  <div>
+                  {!localMode && <div>
                     <label htmlFor="profile-email" className="mb-1 block text-xs font-bold uppercase tracking-wider text-amber-200/80">
                       {t("dashboard.options.email")}
                     </label>
@@ -929,10 +948,10 @@ function DashboardContent() {
                       className="w-full rounded-md border border-amber-700/50 bg-stone-950/70 p-2 text-amber-100 placeholder:text-amber-200/30 focus:border-amber-400 focus:outline-none"
                       required
                     />
-                  </div>
+                  </div>}
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {!localMode && <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label htmlFor="profile-password" className="mb-1 block text-xs font-bold uppercase tracking-wider text-amber-200/80">
                       {t("dashboard.options.newPassword")}
@@ -959,7 +978,7 @@ function DashboardContent() {
                       autoComplete="new-password"
                     />
                   </div>
-                </div>
+                </div>}
 
                 <div>
                   <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-amber-200/80">
@@ -986,6 +1005,7 @@ function DashboardContent() {
                   </button>
                 </div>
               </form>
+              {localMode && !localFriend && <LocalSaves />}
             </div>
           </div>
         )}
@@ -1069,6 +1089,13 @@ function DashboardContent() {
         )}
 
         {/* Assistant pour rejoindre une partie */}
+        {showFriends && (
+          <LocalFriends
+            onClose={() => setShowFriends(false)}
+            onShowOpenGames={() => { setShowFriends(false); setJoinStep(1); setShowJoin(true); }}
+          />
+        )}
+
         {showJoin && (
           <JoinGameWizard
             step={joinStep}
@@ -1214,7 +1241,7 @@ function DashboardContent() {
             )}
             {games.length === 0 && (
               <div className="py-12 text-center italic text-amber-200/40">
-                {t("dashboard.noGames")}
+                {t(localMode && !localFriend ? "dashboard.noGamesLocal" : "dashboard.noGames")}
               </div>
             )}
             {games.length > 0 && (
@@ -1344,9 +1371,11 @@ function DashboardContent() {
           </div>
         </div>
 
-        <div className="mt-6">
-          <Leaderboard entries={leaderboard} />
-        </div>
+        {!localMode && (
+          <div className="mt-6">
+            <Leaderboard entries={leaderboard} />
+          </div>
+        )}
         </>
         )}
 

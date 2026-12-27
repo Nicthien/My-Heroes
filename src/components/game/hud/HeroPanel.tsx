@@ -13,6 +13,8 @@ import {
   normalizeArtifactBag,
   type ArtifactSlot,
 } from "@/lib/game/artifacts";
+import { getArtifactSet } from "@/lib/game/artifact-sets";
+import { localizedSpecialty, specialtyDescription } from "@/lib/game/heroes-i18n";
 import { getHeroMaxMana, spellRequiresAdventureTarget, type SpellDefinition } from "@/lib/game/spells";
 import { SKILL_DEFINITIONS, type SkillId, type SkillLevel } from "@/lib/game/skills";
 import { localizedSkillDescription } from "@/lib/game/skills-i18n";
@@ -34,6 +36,7 @@ import { localizedLabelFromId } from "@/lib/i18n/gameLabels";
 import { localizedServerMessage } from "@/lib/i18n/serverMessages";
 import type { TranslationKey } from "@/lib/i18n/translate";
 import type { Locale } from "@/lib/i18n/types";
+import { ArtifactSets, formatArtifactBonus } from "./ArtifactSets";
 
 type TFn = (key: TranslationKey, params?: Record<string, string | number>) => string;
 
@@ -317,6 +320,16 @@ export function HeroPanel({
                 <Stat label={t("stat.mana")} value={hero.mana} color="text-violet-200" />
               </div>
               <div className={goldDivider} />
+              {hero.specialty && (
+                <div className="rounded-md border border-amber-700/35 bg-black/45 px-3 py-2" data-testid="hero-specialty">
+                  <div className="text-xs font-black text-amber-100">
+                    {t("tavern.specialty", { s: localizedSpecialty(hero.specialty, locale) })}
+                  </div>
+                  <div className="mt-1 text-[11px] leading-snug text-amber-200/65">
+                    {specialtyDescription(hero.specialty, hero.level, locale)}
+                  </div>
+                </div>
+              )}
               <div className="rounded-md border border-amber-800/35 bg-black/35 px-3 py-2 text-xs text-amber-200/70">
                 {t("hero.position")} <span className="font-black text-amber-100">{hero.position.x}, {hero.position.y}</span>
               </div>
@@ -334,6 +347,7 @@ export function HeroPanel({
               hero={hero}
               readOnly={readOnly}
               t={t}
+              locale={locale}
               eligibleTransferHeroes={eligibleTransferHeroes}
               onEquip={(artifactId, slot) => performArtifactAction({ type: "EQUIP_ARTIFACT", heroId: hero.id, artifactId, slot })}
               onUnequip={(slot) => performArtifactAction({ type: "UNEQUIP_ARTIFACT", heroId: hero.id, slot })}
@@ -754,6 +768,7 @@ function ArtifactPanel({
   onUnequip,
   onTransfer,
   t,
+  locale,
 }: {
   hero: Hero;
   readOnly?: boolean;
@@ -762,6 +777,7 @@ function ArtifactPanel({
   onUnequip: (slot: ArtifactSlot) => void;
   onTransfer: (artifactId: string, toHeroId: string) => void;
   t: TFn;
+  locale: Locale;
 }) {
   const bag = normalizeArtifactBag(hero.artifacts);
   const equippedEntries = ARTIFACT_SLOTS.map((slot) => ({ slot, artifactId: bag.equipment[slot] }));
@@ -782,7 +798,7 @@ function ArtifactPanel({
                   ? "border-amber-500/55 bg-gradient-to-b from-amber-950/35 to-black/55 text-amber-100 shadow-[inset_0_0_12px_rgba(251,191,36,0.08)] hover:border-amber-300/80"
                   : "border-amber-900/45 bg-black/30 text-amber-200/45 hover:border-amber-700/65"
               }`}
-              title={artifact ? artifactTooltip(artifact.id, t) : slotLabel(slot, t)}
+              title={artifact ? artifactTooltip(artifact.id, t, locale) : slotLabel(slot, t)}
               onClick={() => artifactId && !readOnly && onUnequip(slot)}
             >
               <span className="block w-full truncate font-bold uppercase tracking-normal text-amber-300/75">{slotLabel(slot, t)}</span>
@@ -797,6 +813,7 @@ function ArtifactPanel({
           );
         })}
       </div>
+      <ArtifactSets hero={hero} t={t} locale={locale} />
       <div className="mt-2 grid grid-cols-1 gap-1">
         {bag.inventory.length === 0 && (
           <div className="rounded-md border border-amber-900/40 bg-black/30 px-2 py-1 text-[11px] text-amber-200/55">{t("hero.inventoryEmpty")}</div>
@@ -808,7 +825,7 @@ function ArtifactPanel({
           return (
             <div key={`${artifactId}-${index}`} className="flex items-center gap-1 rounded-md border border-amber-700/35 bg-black/45 px-2 py-1 text-xs">
               <ArtifactIcon artifactId={artifactId} size="row" />
-              <span className="min-w-0 flex-1 truncate text-amber-100" title={artifactTooltip(artifactId, t)}>{artifact.name}</span>
+              <span className="min-w-0 flex-1 truncate text-amber-100" title={artifactTooltip(artifactId, t, locale)}>{artifact.name}</span>
               {!readOnly && artifact.slots.length > 0 && <button type="button" className="rounded border border-emerald-500/40 px-2 py-0.5 font-bold text-emerald-200" onClick={() => onEquip(artifactId, freeSlot)}>
                 {t("hero.equip")}
               </button>}
@@ -868,26 +885,13 @@ function slotLabel(slot: ArtifactSlot, t: TFn) {
   return t(keys[slot]);
 }
 
-function artifactTooltip(artifactId: string, t: TFn) {
+function artifactTooltip(artifactId: string, t: TFn, locale: Locale) {
   const artifact = getArtifact(artifactId);
   if (!artifact) return artifactId;
-  const bonus = Object.entries(artifact.bonus)
-    .filter(([, value]) => value)
-    .map(([key, value]) => `${bonusLabel(key, t)} ${Number(value) > 0 ? "+" : ""}${value}`)
-    .join(", ");
+  const bonus = formatArtifactBonus(artifact.bonus, t);
+  const set = getArtifactSet(artifact.combo);
   const unsupported = artifact.unsupportedEffects?.length ? ` | ${t("hero.artifactInactive")} ${artifact.unsupportedEffects.join(", ")}` : "";
-  return `${artifact.name} (${artifact.originalName})${bonus ? ` | ${bonus}` : ""}${unsupported}`;
-}
-
-function bonusLabel(key: string, t: TFn) {
-  if (key === "attack") return t("bonus.attack");
-  if (key === "defense") return t("bonus.defense");
-  if (key === "spellPower") return t("bonus.spellPower");
-  if (key === "knowledge") return t("bonus.knowledge");
-  if (key === "morale") return t("bonus.morale");
-  if (key === "luck") return t("bonus.luck");
-  if (key === "movement") return t("bonus.movement");
-  return key;
+  return `${artifact.name} (${artifact.originalName})${bonus ? ` | ${bonus}` : ""}${unsupported}${set ? ` | ${t("hero.artifactSetName", { name: locale === "en" ? set.nameEn : set.name })}` : ""}`;
 }
 
 function canTransferArtifacts(hero: Hero, candidate: Hero, towns: Town[]) {

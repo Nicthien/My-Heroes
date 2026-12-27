@@ -1,5 +1,6 @@
 import type { Hero, HeroArtifactBag, HeroStats } from "./types";
 import { hashSeed } from "./engine/rng";
+import { ARTIFACT_SETS, type ArtifactSetDefinition } from "./artifact-sets";
 
 export const ARTIFACT_CLASSES = ["treasure", "minor", "major", "relic"] as const;
 export type ArtifactClass = (typeof ARTIFACT_CLASSES)[number];
@@ -193,10 +194,27 @@ export function getEquippedArtifactIds(hero: { artifacts?: unknown }) {
   return Object.values(normalizeArtifactBag(hero.artifacts).equipment).filter((id): id is ArtifactId => Boolean(id));
 }
 
+export function getArtifactSetPieces(setId: string): ArtifactDefinition[] {
+  return Object.values(ARTIFACTS_BY_ID).filter((item) => item.combo === setId);
+}
+
+/** Sets a hero has started to wear. Two copies of one piece count once. */
+export function getHeroArtifactSets(hero: { artifacts?: unknown }): Array<{ set: ArtifactSetDefinition; worn: number }> {
+  const wornIds = new Set(getEquippedArtifactIds(hero));
+  return ARTIFACT_SETS
+    .map((set) => ({ set, worn: [...wornIds].filter((id) => ARTIFACTS_BY_ID[id].combo === set.id).length }))
+    .filter(({ worn }) => worn > 0);
+}
+
 export function getArtifactStatsBonus(hero: { artifacts?: unknown }): Required<ArtifactStatsBonus> {
   const total = emptyBonus();
-  for (const id of getEquippedArtifactIds(hero)) {
-    const bonus = ARTIFACTS_BY_ID[id].bonus;
+  const bonuses = [
+    ...getEquippedArtifactIds(hero).map((id) => ARTIFACTS_BY_ID[id].bonus),
+    ...getHeroArtifactSets(hero).flatMap(({ set, worn }) =>
+      set.tiers.filter((tier) => worn >= tier.pieces).map((tier) => tier.bonus)
+    ),
+  ];
+  for (const bonus of bonuses) {
     total.attack += bonus.attack ?? 0;
     total.defense += bonus.defense ?? 0;
     total.spellPower += bonus.spellPower ?? 0;

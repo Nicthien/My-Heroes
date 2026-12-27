@@ -7,9 +7,11 @@ import KeyboardShortcutsPanel from "@/components/game/menu/KeyboardShortcutsPane
 import {
   DISPLAY_PREFERENCE_EVENT,
   getSavedAnimationsEnabled,
+  getSavedEndTurnReminder,
   getSavedFpsDisplay,
   getSavedRenderQuality,
   saveAnimationsEnabled,
+  saveEndTurnReminder,
   saveFpsDisplay,
   saveRenderQuality,
   type RenderQualityMode,
@@ -45,12 +47,14 @@ export default function OptionsDialog({ open, onClose }: OptionsDialogProps) {
   const [animationsEnabled, setAnimationsEnabled] = useState(getSavedAnimationsEnabled);
   const [renderQuality, setRenderQuality] = useState(getSavedRenderQuality);
   const [fpsEnabled, setFpsEnabled] = useState(getSavedFpsDisplay);
+  const [endTurnReminder, setEndTurnReminder] = useState(getSavedEndTurnReminder);
 
   useEffect(() => {
     const sync = () => {
       setAnimationsEnabled(getSavedAnimationsEnabled());
       setRenderQuality(getSavedRenderQuality());
       setFpsEnabled(getSavedFpsDisplay());
+      setEndTurnReminder(getSavedEndTurnReminder());
     };
     window.addEventListener(DISPLAY_PREFERENCE_EVENT, sync);
     window.addEventListener("storage", sync);
@@ -196,6 +200,20 @@ export default function OptionsDialog({ open, onClose }: OptionsDialogProps) {
                   <span className="font-bold">{t("options.showFps")}</span>
                   <span className="mt-0.5 block text-[11px] font-semibold text-amber-200/60">
                     {t("options.showFpsHint")}
+                  </span>
+                </span>
+              </label>
+              <label className="mt-2 flex cursor-pointer items-start gap-3 rounded border border-amber-700/35 bg-black/30 px-3 py-2.5">
+                <input
+                  type="checkbox"
+                  checked={endTurnReminder}
+                  onChange={() => saveEndTurnReminder(!endTurnReminder)}
+                  className="mt-0.5 h-4 w-4 accent-amber-300"
+                />
+                <span className="text-sm">
+                  <span className="font-bold">{t("options.endTurnReminder")}</span>
+                  <span className="mt-0.5 block text-[11px] font-semibold text-amber-200/60">
+                    {t("options.endTurnReminderHint")}
                   </span>
                 </span>
               </label>

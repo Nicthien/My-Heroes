@@ -58,7 +58,6 @@ import {
   FOG_DRIFT_MAX_TILE_COUNT,
   HOVER_LABEL_LINGER_MS,
   HOVER_LABEL_SAMPLE_MS,
-  LAVA_TEXTURE_PREFIX,
   MAP_LAYER_BASE_DEPTH,
   MAP_LAYER_COVER_DEPTH,
   DETAILED_ROAD_TEXTURE_MAX_TILE_COUNT,
@@ -72,10 +71,7 @@ import {
   STATIC_DECOR_VIEW_BUCKET_SIZE,
   STATIC_DECOR_VIRTUALIZATION_MIN_TILE_COUNT,
   TERRAIN_MICRO_DETAIL_MAX_TILE_COUNT,
-  TERRAIN_ANIMATION_FRAME_COUNT,
-  TERRAIN_ANIMATION_INTERVAL_MS,
   TERRAIN_FACE_RENDER_ORDER,
-  WATER_ANIMATION_INTERVAL_MS,
   type MovementSoundKind,
 } from "@/lib/rendering/phaser/mapRenderSettings";
 import {
@@ -91,16 +87,28 @@ import {
   getRoadCenterStampSpec,
   getRoadStampSpec,
 } from "@/lib/rendering/phaser/roadGeometry";
-import { generateFogStampTextures } from "@/lib/rendering/phaser/fogRender";
-import { drawDiamondPath, hashTile, lerpPoint, pseudoRandom } from "@/lib/rendering/phaser/pointMath";
-import { drawRampartCrenels, drawRampartFace, drawRampartTopStones } from "@/lib/rendering/phaser/rampartDrawing";
 import {
-  generateTerrainAnimationTextures,
-  getTerrainFrameOffset,
-  getTerrainTextureKey,
-  updateTerrainEffectFrame,
-  type LavaTileEffect,
-} from "@/lib/rendering/phaser/terrainAnimation";
+  animateAmbientSprite,
+  createAmbientSprite,
+  getDecorMotion,
+  restAmbientSprite,
+  shedsLeaves,
+  type AmbientMotion,
+  type AmbientSprite,
+} from "@/lib/rendering/phaser/ambientMotion";
+import { PEOPLE_FRAME, PEOPLE_SPRITE } from "@/lib/rendering/phaser/buildingActors";
+import { BUILDING_ANIMATIONS, preloadBuildingAnimations } from "@/lib/rendering/phaser/buildingAnimations";
+import { BUTTERFLY_FRAME, BUTTERFLY_SPRITE, FISH_SPRITE, GULL_FRAME, GULL_SPRITE, MapEffects, type GroundAt } from "@/lib/rendering/phaser/mapEffects";
+import { ViewportCulling } from "@/lib/rendering/phaser/viewportCulling";
+import { createBannerWave } from "@/lib/rendering/phaser/waveBanner";
+import { getLiquidFrame, getShoreFrame, LIQUID_EDGES, LiquidTexture } from "@/lib/rendering/phaser/liquidTexture";
+import { LAVA_PAINT } from "@/lib/rendering/phaser/lavaSurface";
+import { WATERFALL_SPRITE, Waterfalls } from "@/lib/rendering/phaser/waterfalls";
+import { WaterSurface } from "@/lib/rendering/phaser/waterSurface";
+import { createCloudShadows, moveCloudShadows, type CloudShadow } from "@/lib/rendering/phaser/cloudShadows";
+import { generateFogStampTextures } from "@/lib/rendering/phaser/fogRender";
+import { drawDiamondPath, fillDiamond, fillQuad, hashTile, lerpPoint, pseudoRandom } from "@/lib/rendering/phaser/pointMath";
+import { drawRampartCrenels, drawRampartFace, drawRampartTopStones } from "@/lib/rendering/phaser/rampartDrawing";
 import { areAnimationsEnabled, getRenderQuality } from "@/lib/settings/displayPreferences";
 import {
   applyTerrainTopTextureCrop,
@@ -175,7 +183,6 @@ import {
   getBrickWallAxis,
   getBrickWallVectors,
   isSpritePointInView,
-  isTerrainEffectInView,
   parseHexColor,
   pickNaturalWallTreeSprite,
   pickTerrainTexture,
@@ -236,6 +243,12 @@ function getAdventureBuildingSpritePath(object: MapObjectData) {
   return object.buildingType
     ? MAP_SPRITES.adventureBuildings[object.buildingType]
     : MAP_SPRITES.adventureBuildings.external_dwelling;
+}
+
+function getStaticObjectSpritePath(object: MapObjectData) {
+  if (object.type === "town") return getTownSpritePath(object.faction);
+  if (object.type === "building") return object.buildingType ? MAP_SPRITES.buildings[object.buildingType] : undefined;
+  return getAdventureBuildingSpritePath(object);
 }
 
 function splitHoverLabelText(text: string) {
@@ -324,9 +337,18 @@ class PhaserMapScene extends Phaser.Scene {
   private reachableOverlayKey = "";
   private highlightOverlayKey = "";
   private spellRevealOverlayKey = "";
-  private waterShimmerFrames: Phaser.GameObjects.Graphics[] = [];
-  private waterShimmerFrameIndex = 0;
-  private lavaTiles: LavaTileEffect[] = [];
+  private water: WaterSurface | null = null;
+  private readonly culling = new ViewportCulling();
+  private readonly bannerWaves = new Map<Phaser.GameObjects.Graphics, (time: number) => void>();
+  private lava: LiquidTexture | null = null;
+  private waterfalls: Waterfalls | null = null;
+  // Sprites moved every frame by `ambientMotion`; destroyed ones drop out by themselves.
+  private ambientSprites = new Set<AmbientSprite>();
+  private leafSources: Phaser.GameObjects.Image[] = [];
+  private effectsLayer!: Phaser.GameObjects.Container;
+  private effects!: MapEffects;
+  private cloudLayer!: Phaser.GameObjects.Container;
+  private cloudShadows: CloudShadow[] = [];
   private heroSpriteAnimations: HeroSpriteAnimation[] = [];
   private renderedHeroes = new Map<string, RenderedHeroObject>();
   private renderedStaticObjects = new Map<string, RenderedStaticObject>();
@@ -344,8 +366,6 @@ class PhaserMapScene extends Phaser.Scene {
   private pendingDynamicTextureKeys = new Set<string>();
   private queuedMapRender: GameMap | null = null;
   private lastMovementSoundAt: Record<MovementSoundKind, number> = { horse: -Infinity, boat: -Infinity };
-  private lastTerrainAnimationAt = 0;
-  private lastWaterAnimationAt = 0;
   private lastSceneGraphGaugeAt = 0;
   private lastHoverLabelAt = 0;
   private hoverLabelExpiresAt = 0;
@@ -359,7 +379,6 @@ class PhaserMapScene extends Phaser.Scene {
   private objectLayerSortDirty = false;
   private mapTileObjectSprites: Phaser.GameObjects.GameObject[] = [];
   private objectsByTile = new Map<string, MapObjectData[]>();
-  private elevatedGraphicsByBand: Map<number, Phaser.GameObjects.Graphics> | null = null;
   private lastTerrainSignature: string | null = null;
   private lastObjectSignature: string | null = null;
   private objectTilePositions: Array<{ x: number; y: number }> = [];
@@ -388,6 +407,12 @@ class PhaserMapScene extends Phaser.Scene {
     for (const path of MAP_SPRITE_PATHS) {
       this.load.image(path, path);
     }
+    preloadBuildingAnimations(this);
+    this.load.spritesheet(BUTTERFLY_SPRITE, BUTTERFLY_SPRITE, BUTTERFLY_FRAME);
+    this.load.image(FISH_SPRITE, FISH_SPRITE);
+    this.load.image(WATERFALL_SPRITE, WATERFALL_SPRITE);
+    this.load.spritesheet(GULL_SPRITE, GULL_SPRITE, GULL_FRAME);
+    this.load.spritesheet(PEOPLE_SPRITE, PEOPLE_SPRITE, PEOPLE_FRAME);
     for (const sound of Object.values(MOVEMENT_SOUNDS)) {
       this.load.audio(sound.key, sound.path);
     }
@@ -413,6 +438,9 @@ class PhaserMapScene extends Phaser.Scene {
     this.spellRevealLayer = this.add.container(0, 0);
     this.objectLayer = this.add.container(0, 0);
     this.movementLabelLayer = this.add.container(0, 0);
+    this.effectsLayer = this.add.container(0, 0);
+    this.effects = new MapEffects(this, this.effectsLayer);
+    this.cloudLayer = this.add.container(0, 0);
     this.fogLayer = this.add.container(0, 0);
     this.hoverLabelLayer = this.add.container(0, 0);
 
@@ -427,10 +455,11 @@ class PhaserMapScene extends Phaser.Scene {
     this.boardLipLayer.setDepth(2);
     this.objectLayer.setDepth(10);
     this.movementLabelLayer.setDepth(12);
+    this.effectsLayer.setDepth(14);
+    this.cloudLayer.setDepth(15);
     this.fogLayer.setDepth(20);
     this.spellRevealLayer.setDepth(21);
     this.hoverLabelLayer.setDepth(30);
-    generateTerrainAnimationTextures(this);
     generateFogStampTextures(this);
     this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
       const now = this.time.now;
@@ -459,6 +488,8 @@ class PhaserMapScene extends Phaser.Scene {
       { name: "spellRevealLayer", layer: this.spellRevealLayer },
       { name: "objectLayer", layer: this.objectLayer },
       { name: "movementLabelLayer", layer: this.movementLabelLayer },
+      { name: "effectsLayer", layer: this.effectsLayer },
+      { name: "cloudLayer", layer: this.cloudLayer },
       { name: "fogLayer", layer: this.fogLayer },
       { name: "hoverLabelLayer", layer: this.hoverLabelLayer },
     ];
@@ -516,17 +547,22 @@ class PhaserMapScene extends Phaser.Scene {
     this.lastObjectSignature = objectSig;
 
     this.fogPlaneDepth = getMaxTileDepth(map) + FOG_PLANE_CLEARANCE;
-    this.waterShimmerFrames = [];
-    this.waterShimmerFrameIndex = 0;
-    this.lavaTiles = [];
+    this.water = null;
+    this.culling.clear();
+    this.leafSources = [];
+    this.effects.clear();
+    this.lava = null;
+    this.waterfalls = null;
+    this.ambientSprites.clear();
+    this.cloudLayer.removeAll(true);
+    this.cloudShadows = map.activeLevel === UNDERGROUND_LEVEL ? [] : createCloudShadows(this, map, this.cloudLayer);
+    this.cloudLayer.setVisible(this.lastAnimationsEnabled);
     this.fogTileStates = null;
     this.fogChunkColumns = 0;
     this.fogChunkRows = 0;
     this.cancelScheduledFogRedraw();
     this.fogLayer.removeAll(true);
     this.fogChunks = [];
-    this.lastTerrainAnimationAt = 0;
-    this.lastWaterAnimationAt = 0;
     this.boardLayer.removeAll(true);
     this.boardLipLayer.removeAll(true);
     this.mapLayer.removeAll(true);
@@ -559,23 +595,26 @@ class PhaserMapScene extends Phaser.Scene {
     this.heroSpriteAnimations = [];
     this.clearHoverLabel();
     this.renderFlatWorldEdge(map);
-    const terrainBase = this.add.graphics();
-    const terrainCover = this.add.graphics();
-    terrainBase.setDepth(MAP_LAYER_BASE_DEPTH);
-    terrainCover.setDepth(MAP_LAYER_COVER_DEPTH);
-    this.mapLayer.add(terrainBase);
-    // Group elevated-tile Graphics into one shared Graphics per iso anti-diagonal
-    // (x+y band). Each elevated tile was its own Graphics → on XL that's 5-15k
-    // unique draw calls per frame. Bands collapse this to ~287 max while keeping
-    // iso z-order correct (tiles in the same anti-diagonal don't overlap).
-    this.elevatedGraphicsByBand = new Map();
+    // One Graphics per patch of tiles, so that those off screen can be skipped.
+    const terrainPatch = (kind: string, tile: MapTile, isoX: number, isoY: number, depth: number) =>
+      this.culling.patch(`${kind}:${tile.x >> 3}:${tile.y >> 3}`, isoX, isoY, () => {
+        const graphics = this.add.graphics().setDepth(depth);
+        this.mapLayer.add(graphics);
+        return graphics;
+      });
 
     measureDevPerformance("phaser.renderMap.terrain", () => {
       for (let y = 0; y < map.height; y++) {
         for (let x = 0; x < map.width; x++) {
           const tile = map.tiles[y][x];
           const iso = cartToIso(x, y);
-          this.renderTile(tile, iso.x, iso.y, terrainBase, terrainCover);
+          this.renderTile(
+            tile,
+            iso.x,
+            iso.y,
+            terrainPatch("base", tile, iso.x, iso.y, MAP_LAYER_BASE_DEPTH),
+            terrainPatch("cover", tile, iso.x, iso.y, MAP_LAYER_COVER_DEPTH),
+          );
           const depth = getTileDepth(tile);
           if (tile.object?.type === "wall" && tile.object.subtype === "natural" && this.map?.activeLevel !== UNDERGROUND_LEVEL) {
             this.renderNaturalWall(tile, iso.x, iso.y - depth);
@@ -585,11 +624,13 @@ class PhaserMapScene extends Phaser.Scene {
       }
     });
 
-    measureDevPerformance("phaser.renderMap.water", () => this.renderWaterShimmer(map));
-    this.mapLayer.add(terrainCover);
+    measureDevPerformance("phaser.renderMap.water", () => {
+      this.water = new WaterSurface(this, map, this.mapLayer, MAP_LAYER_COVER_DEPTH - 0.5, (x, y) => getTileDepth(map.tiles[y][x]));
+    });
     this.mapLayer.sort("depth");
     this.roadLayer.sort("depth");
     this.decorLayer.sort("depth");
+    for (const layer of [this.boardLayer, this.boardLipLayer, this.mapLayer, this.roadLayer]) this.culling.addPartsOf(layer);
     measureDevPerformance("phaser.renderMap.tileObjects", () => this.renderMapTileObjects());
     measureDevPerformance("phaser.renderMap.objects", () => this.renderObjects());
     this.scheduleFogRedrawAfterRender();
@@ -649,29 +690,15 @@ class PhaserMapScene extends Phaser.Scene {
     if (animationsEnabled !== this.lastAnimationsEnabled) {
       this.lastAnimationsEnabled = animationsEnabled;
       if (this.map) this.updateFogDriftTweens(this.map);
+      this.cloudLayer.setVisible(animationsEnabled);
+      this.effectsLayer.setVisible(animationsEnabled);
+      if (!animationsEnabled) this.restAmbientMotion();
     }
 
-    if (animationsEnabled && this.waterShimmerFrames.length > 1 && time - this.lastWaterAnimationAt >= WATER_ANIMATION_INTERVAL_MS) {
-      const nextFrameIndex = Math.floor(time / WATER_ANIMATION_INTERVAL_MS) % this.waterShimmerFrames.length;
-      if (nextFrameIndex !== this.waterShimmerFrameIndex) {
-        this.waterShimmerFrames[this.waterShimmerFrameIndex]?.setVisible(false);
-        this.waterShimmerFrames[nextFrameIndex]?.setVisible(true);
-        this.waterShimmerFrameIndex = nextFrameIndex;
-      }
-      this.lastWaterAnimationAt = time;
-    }
-
-    if (animationsEnabled && time - this.lastTerrainAnimationAt >= TERRAIN_ANIMATION_INTERVAL_MS) {
-      const frameIndex = Math.floor(time / TERRAIN_ANIMATION_INTERVAL_MS) % TERRAIN_ANIMATION_FRAME_COUNT;
-
-      for (const lava of this.lavaTiles) {
-        if (isTerrainEffectInView(lava, view)) {
-          updateTerrainEffectFrame(lava, LAVA_TEXTURE_PREFIX, frameIndex);
-        }
-      }
-
-      this.lastTerrainAnimationAt = time;
-    }
+    this.culling.update(view);
+    this.water?.cull(view);
+    this.waterfalls?.cull(view);
+    if (animationsEnabled) this.updateAmbientMotion(time, view);
 
     for (const hero of this.heroSpriteAnimations) {
       if (hero.mode === "idle") continue;
@@ -690,8 +717,54 @@ class PhaserMapScene extends Phaser.Scene {
     }
   }
 
+  private addAmbientMotion(sprite: Phaser.GameObjects.Image, motion: AmbientMotion | null) {
+    if (motion) this.ambientSprites.add(createAmbientSprite(sprite, motion));
+  }
+
+  private updateAmbientMotion(time: number, view: Phaser.Geom.Rectangle) {
+    for (const ambient of this.ambientSprites) {
+      if (!ambient.sprite.active) this.ambientSprites.delete(ambient);
+      else if (isSpritePointInView(ambient.sprite.x, ambient.sprite.y, view)) animateAmbientSprite(ambient, time);
+    }
+    for (const [banner, wave] of this.bannerWaves) {
+      if (!banner.active) this.bannerWaves.delete(banner);
+      else wave(time);
+    }
+    moveCloudShadows(this.cloudShadows, time);
+    this.water?.animate(time);
+    this.lava?.animate(time);
+    this.waterfalls?.animate(time, this.spray);
+    this.effects.update(time, view, this.groundAt);
+    // Now and then the wind tears a leaf off a tree on screen.
+    if (Math.random() < 0.25 && this.leafSources.length > 0) {
+      const index = Math.floor(Math.random() * this.leafSources.length);
+      const tree = this.leafSources[index];
+      if (!tree.active) this.leafSources.splice(index, 1);
+      else if (isSpritePointInView(tree.x, tree.y, view)) {
+        this.effects.emit("leaf", tree.x + (Math.random() - 0.5) * tree.displayWidth * 0.6, tree.y - tree.displayHeight * (0.4 + Math.random() * 0.4));
+      }
+    }
+  }
+
+  private readonly spray = (x: number, y: number) => this.effects.emit("spray", x, y);
+
+  private readonly groundAt: GroundAt = (x, y) => {
+    const cart = isoToCart(x, y);
+    const tile = this.map?.tiles[Math.round(cart.y)]?.[Math.round(cart.x)];
+    return tile ? { terrain: tile.terrain, x, y: y + this.getSurfaceY(tile.x, tile.y) - cartToIso(tile.x, tile.y).y } : null;
+  };
+
+  private restAmbientMotion() {
+    this.effects.rest();
+    for (const ambient of this.ambientSprites) {
+      if (ambient.sprite.active) restAmbientSprite(ambient);
+    }
+  }
+
   private renderFlatWorldEdge(map: GameMap) {
     renderFlatWorldEdge(this, map, this.boardLayer, this.boardLipLayer);
+    this.waterfalls = new Waterfalls(this, map, this.boardLayer, getTileDepth);
+    this.boardLayer.sort("depth");
   }
 
   // Static layer: dimensions + terrain + decor + roads. Never changes after
@@ -780,71 +853,6 @@ class PhaserMapScene extends Phaser.Scene {
   private shouldDisableFogDriftForDevice() {
     if (typeof window === "undefined") return false;
     return window.matchMedia?.("(max-width: 767px), (hover: none) and (pointer: coarse)").matches ?? false;
-  }
-
-  private renderWaterShimmer(map: GameMap) {
-    // On large maps, 4 full-map Graphics frames hold 80k+ path ops each and
-    // cost significant GPU memory + init time. Fall back to a single static
-    // frame; the per-frame cycling animation is a subtle effect that's barely
-    // visible at the zoom levels used on big maps anyway.
-    const frameCount = map.width * map.height > 6400 ? 1 : 4;
-    for (let frame = 0; frame < frameCount; frame++) {
-      const graphics = this.add.graphics();
-      graphics.setDepth(MAP_LAYER_COVER_DEPTH - 0.5);
-      graphics.setVisible(frame === 0);
-
-      for (let y = 0; y < map.height; y++) {
-        for (let x = 0; x < map.width; x++) {
-          const tile = map.tiles[y]?.[x];
-          if (tile?.terrain !== TerrainType.WATER) continue;
-
-          const seed = hashTile(x, y);
-          const iso = cartToIso(x, y);
-          this.drawWaterShimmerTile(graphics, iso.x, iso.y - getTileDepth(tile), seed, frame);
-        }
-      }
-
-      this.mapLayer.add(graphics);
-      this.waterShimmerFrames.push(graphics);
-    }
-  }
-
-  private drawWaterShimmerTile(
-    graphics: Phaser.GameObjects.Graphics,
-    isoX: number,
-    isoY: number,
-    seed: number,
-    frame: number
-  ) {
-    const phase = (frame / 4 + seed) % 1;
-    const drift = (phase - 0.5) * 10;
-    const pulse = (Math.sin(phase * Math.PI * 2) + 1) / 2;
-
-    graphics.fillStyle(0x4ad8ff, 0.035 + pulse * 0.025);
-    drawDiamondPath(graphics, isoX, isoY);
-    graphics.fillPath();
-
-    graphics.lineStyle(1, 0x083f68, 0.08);
-    graphics.beginPath();
-    graphics.moveTo(isoX - 27, isoY + 10 + drift * 0.12);
-    graphics.lineTo(isoX - 8, isoY + 14 - drift * 0.08);
-    graphics.lineTo(isoX + 25, isoY + 9 + drift * 0.05);
-    graphics.strokePath();
-
-    if (seed < 0.3) return;
-
-    graphics.lineStyle(1, 0xd8fbff, 0.12 + pulse * 0.06);
-    graphics.beginPath();
-    graphics.moveTo(isoX - 22 + drift, isoY - 5);
-    graphics.lineTo(isoX - 6 + drift * 0.4, isoY - 9);
-    graphics.lineTo(isoX + 14 - drift * 0.2, isoY - 5);
-
-    if (seed > 0.62) {
-      graphics.moveTo(isoX - 14 - drift * 0.3, isoY + 6);
-      graphics.lineTo(isoX + 2 - drift * 0.45, isoY + 9);
-      graphics.lineTo(isoX + 18 + drift * 0.15, isoY + 5);
-    }
-    graphics.strokePath();
   }
 
   private drawRoad(_graphics: Phaser.GameObjects.Graphics, tile: MapTile, isoX: number, isoY: number) {
@@ -951,6 +959,8 @@ class PhaserMapScene extends Phaser.Scene {
     sprite.setDisplaySize(item.displayWidth, item.displayHeight);
     sprite.setDepth(item.depth);
     if (item.flipX) sprite.setFlipX(true);
+    this.addAmbientMotion(sprite, getDecorMotion(item.spritePath));
+    if (shedsLeaves(item.spritePath)) this.leafSources.push(sprite);
     this.objectLayer.add(sprite);
     return sprite;
   }
@@ -1855,13 +1865,7 @@ class PhaserMapScene extends Phaser.Scene {
         const points = getCubeFacePoints(face, getCubeCorners(isoX, isoY, depth, exposure.bottomDepth));
         const baseColor = this.getTerrainSideBaseColor(tile, face, sideLit, sideDark, exposure);
         coverGraphics.fillStyle(getTerrainSideFaceColor(tile.terrain, baseColor, exposure));
-        coverGraphics.beginPath();
-        coverGraphics.moveTo(points.topA.x, points.topA.y);
-        coverGraphics.lineTo(points.topB.x, points.topB.y);
-        coverGraphics.lineTo(points.bottomB.x, points.bottomB.y);
-        coverGraphics.lineTo(points.bottomA.x, points.bottomA.y);
-        coverGraphics.closePath();
-        coverGraphics.fillPath();
+        fillQuad(coverGraphics, points.topA, points.topB, points.bottomB, points.bottomA);
         this.renderTerrainSideTexture(terrainTexture, face, points);
       }
 
@@ -1874,12 +1878,10 @@ class PhaserMapScene extends Phaser.Scene {
 
     const topStroke = getTerrainTopStroke(tile.terrain);
     baseGraphics.fillStyle(topColor, tile.terrain === TerrainType.WATER ? 0.86 : 1);
-    baseGraphics.lineStyle(topStroke.width, topStroke.color, topStroke.alpha);
-    drawDiamondPath(baseGraphics, isoX, isoY - depth);
-    baseGraphics.fillPath();
+    fillDiamond(baseGraphics, isoX, isoY - depth);
     const renderedTopTexture = this.renderTerrainTopTexture(terrainTexture, tile, isoX, isoY - depth);
     if (tile.terrain === TerrainType.LAVA) {
-      this.addLavaAnimation(tile, isoX, isoY - depth);
+      this.addLavaSurface(tile, isoX, isoY - depth);
     } else if (tile.terrain !== TerrainType.WATER) {
       if (!renderedTopTexture) {
         baseGraphics.lineStyle(topStroke.width, topStroke.color, topStroke.alpha);
@@ -1914,7 +1916,7 @@ class PhaserMapScene extends Phaser.Scene {
   private renderUndergroundVoidWall(tile: MapTile, isoX: number, isoY: number) {
     const depth = UNDERGROUND_VOID_WALL_DEPTH;
     const topY = isoY - depth;
-    const tileGraphics = this.getElevatedBandGraphics(tile.x, tile.y, isoY);
+    const tileGraphics = this.getElevatedBandGraphics(tile.x, tile.y);
     const tileDepth = isoY + 0.1;
 
     const sideLit = TERRAIN_SIDE_LIT[TerrainType.MOUNTAIN];
@@ -1931,13 +1933,7 @@ class PhaserMapScene extends Phaser.Scene {
       const corners = getCubeCorners(isoX, isoY, depth, neighborDepth);
       const points = getCubeFacePoints(face, corners);
       tileGraphics.fillStyle(face === "SW" ? sideLit : sideDark, 1);
-      tileGraphics.beginPath();
-      tileGraphics.moveTo(points.topA.x, points.topA.y);
-      tileGraphics.lineTo(points.topB.x, points.topB.y);
-      tileGraphics.lineTo(points.bottomB.x, points.bottomB.y);
-      tileGraphics.lineTo(points.bottomA.x, points.bottomA.y);
-      tileGraphics.closePath();
-      tileGraphics.fillPath();
+      fillQuad(tileGraphics, points.topA, points.topB, points.bottomB, points.bottomA);
 
       tileGraphics.lineStyle(1, 0x2f3637, 0.5);
       tileGraphics.beginPath();
@@ -1982,13 +1978,7 @@ class PhaserMapScene extends Phaser.Scene {
 
       const points = getCubeFacePoints(face, corners);
       graphics.fillStyle(face === "SW" ? 0x9aa19e : 0x737d7c, 1);
-      graphics.beginPath();
-      graphics.moveTo(points.topA.x, points.topA.y);
-      graphics.lineTo(points.topB.x, points.topB.y);
-      graphics.lineTo(points.bottomB.x, points.bottomB.y);
-      graphics.lineTo(points.bottomA.x, points.bottomA.y);
-      graphics.closePath();
-      graphics.fillPath();
+      fillQuad(graphics, points.topA, points.topB, points.bottomB, points.bottomA);
 
       graphics.lineStyle(1, 0x2f3637, 0.48);
       graphics.beginPath();
@@ -2015,7 +2005,7 @@ class PhaserMapScene extends Phaser.Scene {
     terrainTexture: TerrainTopTexture | null,
     visibleSides: TerrainSideVisibility | null
   ) {
-    const tileGraphics = this.getElevatedBandGraphics(tile.x, tile.y, isoY);
+    const tileGraphics = this.getElevatedBandGraphics(tile.x, tile.y);
     const tileDepth = isoY + 0.1;
     const topY = isoY - depth;
     const renderMicroDetails = this.shouldRenderTerrainMicroDetails();
@@ -2028,13 +2018,7 @@ class PhaserMapScene extends Phaser.Scene {
         const points = getCubeFacePoints(face, getCubeCorners(isoX, isoY, depth, exposure.bottomDepth));
         const baseColor = this.getTerrainSideBaseColor(tile, face, sideLit, sideDark, exposure);
         tileGraphics.fillStyle(getTerrainSideFaceColor(tile.terrain, baseColor, exposure));
-        tileGraphics.beginPath();
-        tileGraphics.moveTo(points.topA.x, points.topA.y);
-        tileGraphics.lineTo(points.topB.x, points.topB.y);
-        tileGraphics.lineTo(points.bottomB.x, points.bottomB.y);
-        tileGraphics.lineTo(points.bottomA.x, points.bottomA.y);
-        tileGraphics.closePath();
-        tileGraphics.fillPath();
+        fillQuad(tileGraphics, points.topA, points.topB, points.bottomB, points.bottomA);
         this.renderTerrainSideTexture(terrainTexture, face, points, tileDepth);
       }
 
@@ -2054,25 +2038,17 @@ class PhaserMapScene extends Phaser.Scene {
         const points = getCubeFacePoints(face, rimCorners);
         const baseColor = face === "NW" ? sideLit : sideDark;
         tileGraphics.fillStyle(baseColor);
-        tileGraphics.beginPath();
-        tileGraphics.moveTo(points.topA.x, points.topA.y);
-        tileGraphics.lineTo(points.topB.x, points.topB.y);
-        tileGraphics.lineTo(points.bottomB.x, points.bottomB.y);
-        tileGraphics.lineTo(points.bottomA.x, points.bottomA.y);
-        tileGraphics.closePath();
-        tileGraphics.fillPath();
+        fillQuad(tileGraphics, points.topA, points.topB, points.bottomB, points.bottomA);
       }
     }
 
     const topStroke = getTerrainTopStroke(tile.terrain);
     tileGraphics.fillStyle(topColor, 1);
-    tileGraphics.lineStyle(topStroke.width, topStroke.color, topStroke.alpha);
-    drawDiamondPath(tileGraphics, isoX, topY);
-    tileGraphics.fillPath();
+    fillDiamond(tileGraphics, isoX, topY);
 
     const renderedTopTexture = this.renderTerrainTopTexture(terrainTexture, tile, isoX, topY, tileDepth + 0.01);
     if (tile.terrain === TerrainType.LAVA) {
-      this.addLavaAnimation(tile, isoX, topY, tileDepth + 0.01);
+      this.addLavaSurface(tile, isoX, topY, tileDepth + 0.01);
     } else if (tile.terrain !== TerrainType.WATER) {
       if (!renderedTopTexture) {
         tileGraphics.lineStyle(topStroke.width, topStroke.color, topStroke.alpha);
@@ -2087,29 +2063,17 @@ class PhaserMapScene extends Phaser.Scene {
     }
   }
 
-  private getElevatedBandGraphics(tileX: number, tileY: number, isoY: number): Phaser.GameObjects.Graphics {
-    const bands = this.elevatedGraphicsByBand;
-    if (!bands) {
-      // Defensive fallback — should never happen since renderMapMeasured
-      // initializes the map before tiles are rendered.
-      const g = this.add.graphics();
-      g.setDepth(isoY + 0.1);
-      this.mapLayer.add(g);
-      return g;
-    }
-    const band = tileX + tileY;
-    let graphics = bands.get(band);
-    if (!graphics) {
-      graphics = this.add.graphics();
-      // Band depth matches the iso-y of tiles on this anti-diagonal so the band
-      // sits between the front edge of the previous band and the back edge of
-      // the next, preserving z-order against per-tile sprites (top textures,
-      // lava, decor) drawn with depth = isoY + small offset.
-      graphics.setDepth(band * (TILE_HEIGHT / 2) + 0.05);
+  private getElevatedBandGraphics(tileX: number, tileY: number): Phaser.GameObjects.Graphics {
+    // Band depth matches the iso-y of tiles on this anti-diagonal so the band
+    // sits between the front edge of the previous band and the back edge of
+    // the next, preserving z-order against per-tile sprites. Bands are cut in
+    // pieces so that those off screen can be skipped.
+    const iso = cartToIso(tileX, tileY);
+    return this.culling.patch(`band:${tileX + tileY}:${(tileX - tileY) >> 4}`, iso.x, iso.y, () => {
+      const graphics = this.add.graphics().setDepth(iso.y + 0.05);
       this.mapLayer.add(graphics);
-      bands.set(band, graphics);
-    }
-    return graphics;
+      return graphics;
+    });
   }
 
   private renderMapTileObjects() {
@@ -2304,13 +2268,14 @@ class PhaserMapScene extends Phaser.Scene {
     return this.map.width * this.map.height <= DETAILED_ROAD_TEXTURE_MAX_TILE_COUNT;
   }
 
-  private addLavaAnimation(tile: MapTile, isoX: number, isoY: number, depth = isoY - 0.25) {
-    const frameOffset = getTerrainFrameOffset(tile.x, tile.y);
-    const sprite = this.add.image(isoX, isoY, getTerrainTextureKey(LAVA_TEXTURE_PREFIX, frameOffset));
-    sprite.setOrigin(0.5);
-    sprite.setDepth(depth);
-    this.lavaTiles.push({ sprite, x: isoX, y: isoY, frameOffset, frameIndex: frameOffset });
-    this.mapLayer.add(sprite);
+  private addLavaSurface(tile: MapTile, isoX: number, isoY: number, depth = isoY - 0.25) {
+    this.lava ??= new LiquidTexture(this, LAVA_PAINT);
+    this.mapLayer.add(this.add.image(isoX, isoY, this.lava.key, getLiquidFrame(tile.x, tile.y)).setDepth(depth));
+    LIQUID_EDGES.forEach(([dx, dy], edge) => {
+      const neighbor = this.map?.tiles[tile.y + dy]?.[tile.x + dx];
+      if (!neighbor || neighbor.terrain === TerrainType.LAVA || !this.lava) return;
+      this.mapLayer.add(this.add.image(isoX, isoY, this.lava.key, getShoreFrame(edge)).setDepth(depth));
+    });
   }
 
   private renderMapObject(
@@ -3070,6 +3035,10 @@ class PhaserMapScene extends Phaser.Scene {
       if (!metrics) return null;
       const renderY = surfaceY + metrics.offsetY;
       rendered.sprite = this.addObjectSprite(object, iso.x, renderY, getAdventureBuildingSpritePath(object), metrics.width, metrics.height, getOriginForObject(object)) ?? undefined;
+      if (rendered.sprite instanceof Phaser.GameObjects.Image) {
+        const floating = this.isWaterPosition(object) && object.buildingType !== "lighthouse";
+        this.addAmbientMotion(rendered.sprite, floating ? "waves" : null);
+      }
       const bounds = this.getObjectBounds(object);
       if (bounds && object.playerId) {
         const width = bounds.right - bounds.left;
@@ -3133,10 +3102,12 @@ class PhaserMapScene extends Phaser.Scene {
     }
 
     this.renderedStaticObjects.set(object.id, rendered);
+    this.effects.addSite(object, rendered.sprite, getStaticObjectSpritePath(object), this.getObjectBounds(object));
     return rendered;
   }
 
   private destroyRenderedStaticObject(objectId: string) {
+    this.effects.removeSite(objectId);
     const rendered = this.renderedStaticObjects.get(objectId);
     if (!rendered) return;
 
@@ -3595,7 +3566,9 @@ class PhaserMapScene extends Phaser.Scene {
   ) {
     if (!path) return null;
     this.ensureFallbackTexture(path, object.type === "town" ? "town" : "map");
-    const sprite = this.add.image(x, y, path);
+    // Buildings with moving parts show the strip made from the same painting.
+    const animation = BUILDING_ANIMATIONS[path]?.path;
+    const sprite = animation && this.textures.exists(animation) ? this.add.image(x, y, animation, 0) : this.add.image(x, y, path);
     sprite.setOrigin(origin.originX, origin.originY);
     sprite.setDisplaySize(width, height);
     sprite.setDepth(y);
@@ -3801,25 +3774,12 @@ class PhaserMapScene extends Phaser.Scene {
   ) {
     const bannerColor = parseHexColor(color) ?? 0x808080;
     const graphics = this.add.graphics();
-    const poleWidth = width <= 10 ? 1.35 : 2;
-    const poleExtension = width <= 10 ? height + 13 : 0;
-    graphics.lineStyle(poleWidth, 0x222222, 1);
-    graphics.beginPath();
-    graphics.moveTo(x, y + poleExtension);
-    graphics.lineTo(x, y - height - 8);
-    graphics.strokePath();
-
-    graphics.fillStyle(bannerColor, 1);
-    graphics.lineStyle(1, 0xffffff, 1);
-    graphics.beginPath();
-    graphics.moveTo(x, y - height - 8);
-    graphics.lineTo(x + width, y - height - 5);
-    graphics.lineTo(x + width - 3, y - height / 2 - 4);
-    graphics.lineTo(x + width, y - 3);
-    graphics.lineTo(x, y - 5);
-    graphics.closePath();
-    graphics.fillPath();
-    graphics.strokePath();
+    this.bannerWaves.set(graphics, createBannerWave(
+      graphics,
+      { x: 0, top: -height - 8, width, height, color: bannerColor },
+      { width: width <= 10 ? 1.35 : 2, bottom: width <= 10 ? height + 13 : 0 },
+    ));
+    graphics.setPosition(x, y);
     graphics.setDepth(depth + 3);
     layer.add(graphics);
     return graphics;
@@ -3837,25 +3797,11 @@ class PhaserMapScene extends Phaser.Scene {
   ) {
     const bannerColor = parseHexColor(color) ?? 0x808080;
     const graphics = this.add.graphics();
-    const topY = y - poleHeight;
-
-    graphics.lineStyle(1.35, 0x17120d, 0.95);
-    graphics.beginPath();
-    graphics.moveTo(x, y);
-    graphics.lineTo(x, topY);
-    graphics.strokePath();
-
-    graphics.fillStyle(bannerColor, 1);
-    graphics.lineStyle(1, 0xffffff, 0.95);
-    graphics.beginPath();
-    graphics.moveTo(x, topY + 2);
-    graphics.lineTo(x + width, topY + 4);
-    graphics.lineTo(x + width - 2, topY + height / 2 + 4);
-    graphics.lineTo(x + width, topY + height + 4);
-    graphics.lineTo(x, topY + height + 2);
-    graphics.closePath();
-    graphics.fillPath();
-    graphics.strokePath();
+    this.bannerWaves.set(graphics, createBannerWave(
+      graphics,
+      { x, top: y - poleHeight + 2, width, height, color: bannerColor },
+      { width: 1.35, bottom: y },
+    ));
     graphics.setDepth(depth - 1);
     layer.add(graphics);
     return graphics;

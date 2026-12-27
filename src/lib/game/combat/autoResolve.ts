@@ -1,5 +1,7 @@
+import { orderByInitiative } from "./initiative";
 import { UnitStack } from "../types";
 import { canRegenerateHealth, getUnitRule } from "../units";
+import { getCreatureSpecialtyBonus } from "../specialties";
 import { clampMorale } from "./morale";
 
 export interface CombatHeroSnapshot {
@@ -8,6 +10,8 @@ export interface CombatHeroSnapshot {
   defense: number;
   morale?: number;
   luck?: number;
+  specialty?: string | null;
+  level?: number | null;
   armies: UnitStack[];
 }
 
@@ -66,6 +70,8 @@ function buildSimStacks(hero: CombatHeroSnapshot, side: SimStack["side"]): SimSt
       // The King never heals, so it enters auto-combat at its actual current HP rather
       // than topped up to full like the rest of the (freshly engaged) army.
       const shielded = !canRegenerateHealth(army.unitType);
+      // Stacks taken from a live board already carry their bonus.
+      const specialtyBonus = army.specialtyBonus ?? getCreatureSpecialtyBonus(hero.specialty, hero.level, army.unitType);
       return {
         id: army.id,
         side,
@@ -77,8 +83,8 @@ function buildSimStacks(hero: CombatHeroSnapshot, side: SimStack["side"]): SimSt
         speed: rule.speed,
         ranged: Boolean(rule.ranged && (rule.shots ?? 0) > 0),
         avgDamage: (rule.minDamage + rule.maxDamage) / 2,
-        ruleAttack: rule.attack,
-        ruleDefense: rule.defense,
+        ruleAttack: rule.attack + specialtyBonus,
+        ruleDefense: rule.defense + specialtyBonus,
         retaliated: false,
         shielded,
       };
@@ -164,10 +170,7 @@ export function autoResolveCombat(
   while (sideAlive("attacker") && sideAlive("defender") && rounds < 200) {
     rounds++;
     for (const stack of stacks) stack.retaliated = false;
-    // Initiative: fastest first; the attacker holds the edge on speed ties.
-    const order = stacks
-      .filter((s) => s.count > 0)
-      .sort((a, b) => b.speed - a.speed || (a.side === "attacker" ? -1 : 1));
+    const order = orderByInitiative(stacks.filter((s) => s.count > 0), rounds);
 
     for (const actor of order) {
       if (actor.count <= 0) continue;

@@ -209,33 +209,33 @@ body::before {
 }
 
 @keyframes combat-unit-attack-melee-attacker {
-  0% { transform: translate(0, 0) scale(1); }
-  18% { transform: translate(-12px, -6px) scale(1.07); }
-  52% { transform: translate(58px, 8px) scale(1.16); }
-  72% { transform: translate(42px, 6px) scale(1.1); }
-  100% { transform: translate(0, 0) scale(1); }
+  0% { transform: translate(0, 0); }
+  18% { transform: translate(-8px, 0); }
+  52% { transform: translate(34px, 0); }
+  72% { transform: translate(24px, 0); }
+  100% { transform: translate(0, 0); }
 }
 
 @keyframes combat-unit-attack-melee-defender {
-  0% { transform: translate(0, 0) scale(1); }
-  18% { transform: translate(12px, -6px) scale(1.07); }
-  52% { transform: translate(-58px, 8px) scale(1.16); }
-  72% { transform: translate(-42px, 6px) scale(1.1); }
-  100% { transform: translate(0, 0) scale(1); }
+  0% { transform: translate(0, 0); }
+  18% { transform: translate(8px, 0); }
+  52% { transform: translate(-34px, 0); }
+  72% { transform: translate(-24px, 0); }
+  100% { transform: translate(0, 0); }
 }
 
 @keyframes combat-unit-attack-ranged-attacker {
-  0% { transform: translate(0, 0) scale(1); }
-  35% { transform: translate(-14px, -3px) scale(1.06); }
-  60% { transform: translate(10px, 0) scale(1.03); }
-  100% { transform: translate(0, 0) scale(1); }
+  0% { transform: translate(0, 0); }
+  35% { transform: translate(-8px, 0); }
+  60% { transform: translate(10px, 0); }
+  100% { transform: translate(0, 0); }
 }
 
 @keyframes combat-unit-attack-ranged-defender {
-  0% { transform: translate(0, 0) scale(1); }
-  35% { transform: translate(14px, -3px) scale(1.06); }
-  60% { transform: translate(-10px, 0) scale(1.03); }
-  100% { transform: translate(0, 0) scale(1); }
+  0% { transform: translate(0, 0); }
+  35% { transform: translate(8px, 0); }
+  60% { transform: translate(-10px, 0); }
+  100% { transform: translate(0, 0); }
 }
 
 .combat-unit-attacking-melee-attacker {
@@ -252,6 +252,178 @@ body::before {
 
 .combat-unit-attacking-ranged-defender {
   animation: combat-unit-attack-ranged-defender 650ms ease-out both;
+}
+
+/* Life of the battlefield. The endless movements only run under data-ambient,
+   which follows the player's display options. */
+@keyframes combat-unit-fade {
+  0% { opacity: 1; filter: brightness(1); }
+  15% { opacity: 1; filter: brightness(2.2) saturate(0.4); }
+  100% { opacity: 0; filter: brightness(0.4) saturate(0); }
+}
+
+.combat-unit-fallen {
+  animation: combat-unit-fade 900ms ease-out both;
+}
+
+/* Creatures with drawn movements: six frames per row, one row per action. */
+@keyframes combat-sheet-frames {
+  from { background-position-x: 0%; }
+  to { background-position-x: 120%; }
+}
+
+/* The blow lands with the fourth frame, the shot leaves with the fifth: both at
+   280 ms, when the slash and the projectile appear. */
+@keyframes combat-sheet-attack {
+  0% { background-position-x: 0%; }
+  9% { background-position-x: 20%; }
+  25% { background-position-x: 40%; }
+  43% { background-position-x: 60%; }
+  60% { background-position-x: 80%; }
+  84%, 100% { background-position-x: 100%; }
+}
+
+@keyframes combat-sheet-shoot {
+  0% { background-position-x: 20%; }
+  12% { background-position-x: 40%; }
+  24% { background-position-x: 60%; }
+  43% { background-position-x: 80%; }
+  84%, 100% { background-position-x: 100%; }
+}
+
+/* The fall: frame after frame, down to the body that stays. */
+@keyframes combat-sheet-fall {
+  0% { background-position-x: 0%; }
+  15% { background-position-x: 20%; }
+  30% { background-position-x: 40%; }
+  46% { background-position-x: 60%; }
+  62%, 100% { background-position-x: 80%; }
+}
+
+@keyframes combat-unit-lie-and-fade {
+  0%, 65% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.combat-sheet {
+  position: absolute;
+  left: -32px;
+  top: -32px;
+  display: block;
+  width: 171px;
+  height: 171px;
+  background-repeat: no-repeat;
+  background-size: 600% 300%;
+  background-position: 0% var(--sheet-row);
+}
+
+.combat-sheet-walk { animation: combat-sheet-frames 720ms steps(6) infinite; }
+.combat-sheet-attack { animation: combat-sheet-attack 650ms step-end both; }
+.combat-sheet-shoot { animation: combat-sheet-shoot 650ms step-end both; }
+.combat-sheet-fall { animation: combat-sheet-fall 900ms step-end both; }
+
+.combat-unit-fallen.combat-unit-fallen-drawn {
+  animation-name: combat-unit-lie-and-fade;
+}
+
+@keyframes combat-damage-rise {
+  0% { opacity: 0; transform: translate(-50%, 14px) scale(0.6); }
+  15% { opacity: 1; transform: translate(-50%, 0) scale(1.2); }
+  30% { transform: translate(-50%, -4px) scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -38px) scale(1); }
+}
+
+.combat-damage-number {
+  position: absolute;
+  left: 50%;
+  top: -72px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1;
+  color: #fecaca;
+  text-shadow: 0 0 3px #450a0a, 0 2px 4px #000, 0 0 12px rgba(220, 38, 38, 0.9);
+  animation: combat-damage-rise 1250ms ease-out both;
+}
+
+.combat-damage-number small {
+  font-size: 15px;
+  color: #fde68a;
+}
+
+@keyframes combat-tree-sway {
+  0%, 100% { rotate: -0.9deg; }
+  50% { rotate: 1.1deg; }
+}
+
+.combat-tree-sway {
+  transform-origin: 50% 100%;
+}
+
+[data-ambient="true"] .combat-tree-sway {
+  animation: combat-tree-sway 6s ease-in-out infinite;
+}
+
+/* The four idle frames of the hero sheets, played back and forth. */
+@keyframes combat-hero-idle {
+  0% { translate: 0; }
+  16.6% { translate: calc(var(--hero-frame) * -1); }
+  33.3% { translate: calc(var(--hero-frame) * -2); }
+  50% { translate: calc(var(--hero-frame) * -3); }
+  66.6% { translate: calc(var(--hero-frame) * -2); }
+  83.3%, 100% { translate: calc(var(--hero-frame) * -1); }
+}
+
+[data-ambient="true"] .combat-hero-idle {
+  animation: combat-hero-idle 1.5s step-end infinite;
+}
+
+.combat-weather {
+  position: absolute;
+  width: var(--weather-size);
+  height: var(--weather-size);
+  border-radius: 999px;
+  opacity: 0;
+  animation: combat-weather-drift 14s linear infinite;
+}
+
+.combat-weather-pollen { background: rgba(253, 246, 200, 0.75); }
+.combat-weather-dust { background: rgba(226, 205, 160, 0.5); }
+.combat-weather-snow { background: rgba(255, 255, 255, 0.9); animation-name: combat-weather-snow; }
+.combat-weather-ember { background: #fdba74; box-shadow: 0 0 8px 1px rgba(249, 115, 22, 0.9); animation-name: combat-weather-ember; }
+.combat-weather-firefly { background: #d9f99d; box-shadow: 0 0 9px 2px rgba(163, 230, 53, 0.75); animation-name: combat-weather-firefly; }
+
+@keyframes combat-weather-drift {
+  0% { opacity: 0; transform: translate(-120px, 20px); }
+  20%, 75% { opacity: 1; }
+  50% { transform: translate(80px, -30px); }
+  100% { opacity: 0; transform: translate(280px, 10px); }
+}
+
+@keyframes combat-weather-snow {
+  0% { opacity: 0; transform: translate(-60px, -340px); }
+  15%, 85% { opacity: 1; }
+  50% { transform: translate(40px, 0); }
+  100% { opacity: 0; transform: translate(20px, 340px); }
+}
+
+@keyframes combat-weather-ember {
+  0% { opacity: 0; transform: translate(0, 120px) scale(1); }
+  15%, 60% { opacity: 1; }
+  50% { transform: translate(34px, -60px) scale(0.85); }
+  100% { opacity: 0; transform: translate(-14px, -260px) scale(0.4); }
+}
+
+@keyframes combat-weather-firefly {
+  0%, 100% { opacity: 0; transform: translate(0, 0); }
+  20% { opacity: 1; }
+  40% { opacity: 0.25; transform: translate(46px, -34px); }
+  60% { opacity: 1; }
+  80% { opacity: 0.2; transform: translate(-30px, -52px); }
 }
 
 @keyframes combat-melee-slash {

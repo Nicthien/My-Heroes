@@ -9,6 +9,30 @@ import { applyHeroExperienceGain } from "@/lib/game/server/level-up";
 import type { SupabaseAdmin } from "@/lib/supabase/game-db";
 import type { AiHero } from "./types";
 
+type AutoCombatant = {
+  id: string;
+  attack?: number;
+  defense?: number;
+  morale?: number;
+  luck?: number;
+  specialty?: string | null;
+  level?: number;
+  armies: UnitStack[];
+};
+
+function toSnapshot(side: AutoCombatant) {
+  return {
+    id: side.id,
+    attack: Number(side.attack ?? 1),
+    defense: Number(side.defense ?? 1),
+    morale: Number(side.morale ?? 0),
+    luck: Number(side.luck ?? 0),
+    specialty: side.specialty,
+    level: side.level,
+    armies: side.armies,
+  };
+}
+
 export function calculateHeroPower(hero: Pick<AiHero, "id" | "armies" | "attack" | "defense" | "morale" | "luck">) {
   return calculateArmyPower({
     id: hero.id,
@@ -31,34 +55,10 @@ export function calculateStacksPower(stacks: UnitStack[] | undefined | null, att
 }
 
 export function canAiWinAutoCombat(
-  attacker: Pick<AiHero, "id" | "armies" | "attack" | "defense" | "morale" | "luck">,
-  defender: {
-    id: string;
-    attack?: number;
-    defense?: number;
-    morale?: number;
-    luck?: number;
-    armies: UnitStack[];
-  },
+  attacker: AutoCombatant,
+  defender: AutoCombatant,
 ) {
-  const result = autoResolveCombat(
-    {
-      id: attacker.id,
-      attack: Number(attacker.attack ?? 1),
-      defense: Number(attacker.defense ?? 1),
-      morale: Number(attacker.morale ?? 0),
-      luck: Number(attacker.luck ?? 0),
-      armies: attacker.armies,
-    },
-    {
-      id: defender.id,
-      attack: Number(defender.attack ?? 1),
-      defense: Number(defender.defense ?? 1),
-      morale: Number(defender.morale ?? 0),
-      luck: Number(defender.luck ?? 0),
-      armies: defender.armies,
-    },
-  );
+  const result = autoResolveCombat(toSnapshot(attacker), toSnapshot(defender));
   return result.winnerHeroId === attacker.id;
 }
 
@@ -68,34 +68,10 @@ export function canAiWinAutoCombat(
  * the attacker would lose (caller already vetoes those via canAiWinAutoCombat).
  */
 export function estimateAttackLossRatio(
-  attacker: Pick<AiHero, "id" | "armies" | "attack" | "defense" | "morale" | "luck">,
-  defender: {
-    id: string;
-    attack?: number;
-    defense?: number;
-    morale?: number;
-    luck?: number;
-    armies: UnitStack[];
-  },
+  attacker: AutoCombatant,
+  defender: AutoCombatant,
 ): number {
-  const result = autoResolveCombat(
-    {
-      id: attacker.id,
-      attack: Number(attacker.attack ?? 1),
-      defense: Number(attacker.defense ?? 1),
-      morale: Number(attacker.morale ?? 0),
-      luck: Number(attacker.luck ?? 0),
-      armies: attacker.armies,
-    },
-    {
-      id: defender.id,
-      attack: Number(defender.attack ?? 1),
-      defense: Number(defender.defense ?? 1),
-      morale: Number(defender.morale ?? 0),
-      luck: Number(defender.luck ?? 0),
-      armies: defender.armies,
-    },
-  );
+  const result = autoResolveCombat(toSnapshot(attacker), toSnapshot(defender));
   return result.winnerHeroId === attacker.id ? result.winnerLossRatio : 1;
 }
 
@@ -118,35 +94,11 @@ export async function resolveAiAutoCombat({
   supabase: SupabaseAdmin;
   gameId: string;
   attacker: AiHero;
-  defender: {
-    id: string;
-    attack?: number;
-    defense?: number;
-    morale?: number;
-    luck?: number;
-    armies: UnitStack[];
-  };
+  defender: AutoCombatant;
   onAttackerWon: () => Promise<void>;
   experience?: number;
 }) {
-  const result = autoResolveCombat(
-    {
-      id: attacker.id,
-      attack: Number(attacker.attack ?? 1),
-      defense: Number(attacker.defense ?? 1),
-      morale: Number(attacker.morale ?? 0),
-      luck: Number(attacker.luck ?? 0),
-      armies: attacker.armies,
-    },
-    {
-      id: defender.id,
-      attack: Number(defender.attack ?? 1),
-      defense: Number(defender.defense ?? 1),
-      morale: Number(defender.morale ?? 0),
-      luck: Number(defender.luck ?? 0),
-      armies: defender.armies,
-    },
-  );
+  const result = autoResolveCombat(toSnapshot(attacker), toSnapshot(defender));
   const attackerWon = result.winnerHeroId === attacker.id;
 
   if (attackerWon) {

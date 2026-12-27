@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { normalizeDifficulty } from "@/lib/game/ai/difficulty";
+import { campaignGameSettings, getCampaignMission } from "@/lib/game/campaign";
+import { applyCampaignBonus, getCompletedMissions, isCampaignMissionUnlocked } from "@/lib/game/server/campaign";
 import { randomUUID } from "crypto";
 import { requireCurrentUser } from "@/lib/auth";
 import { createNeutralArmyStacksForTile, getDominantUnitType } from "@/lib/game/neutral-armies";
@@ -159,7 +162,17 @@ export async function POST(request: Request) {
       }
     }
 
-    const body = await request.json();
+    const requestBody = await request.json();
+    // A campaign mission brings its own settings: only the bonus is the player's choice.
+    const mission = getCampaignMission(requestBody.campaignMission);
+    if (requestBody.campaignMission && (!mission || user.role === "admin")) {
+      return NextResponse.json({ error: "Mission de campagne invalide." }, { status: 400 });
+    }
+    if (mission && !isCampaignMissionUnlocked(mission.id, await getCompletedMissions(supabase, user.id))) {
+      return NextResponse.json({ error: "Terminez d'abord la mission précédente." }, { status: 403 });
+    }
+    const campaignBonus = mission ? mission.bonuses.find((bonus) => bonus.id === requestBody.campaignBonus) ?? mission.bonuses[0] : null;
+    const body = mission ? { name: requestBody.name, ...campaignGameSettings(mission) } : requestBody;
     const {
       name,
       maxPlayers = 2,
@@ -171,6 +184,7 @@ export async function POST(request: Request) {
       faction = "castle",
       victory: victoryInput,
       turnTimeLimit: turnTimeLimitInput,
+      aiDifficulty,
     } = body;
     const turnTimeLimit = normalizeTurnTimeLimit(turnTimeLimitInput);
     const requestedFaction = String(faction);
@@ -226,7 +240,7 @@ export async function POST(request: Request) {
       map_height: size,
       status: "PENDING",
       map_data: mapData,
-      game_config: { turnTimeLimit, rmgTuning: tuning, undergroundEnabled: Boolean(undergroundEnabled), victory, grail, obelisksTotal },
+      game_config: { turnTimeLimit, rmgTuning: tuning, undergroundEnabled: Boolean(undergroundEnabled), victory, grail, obelisksTotal, aiDifficulty: normalizeDifficulty(aiDifficulty), ...(mission ? { campaign: { missionId: mission.id } } : {}) },
       created_by_user_id: user.id,
       is_ephemeral: Boolean(user.isGuest),
       seed: mapData.seed,
@@ -238,7 +252,7 @@ export async function POST(request: Request) {
     if (gameError) return apiRouteError("api/games POST game", gameError);
 
     if (user.role !== "admin") {
-      await createGamePlayerSetup({
+      const playerRow = await createGamePlayerSetup({
         supabase,
         gameId: gameRow.id,
         userId: user.id,
@@ -248,6 +262,7 @@ export async function POST(request: Request) {
         mapData,
         victoryType: victory.type,
       });
+      if (campaignBonus) await applyCampaignBonus(supabase, playerRow.id, campaignBonus);
     }
 
     const neutralArmyResult = await createNeutralArmies(supabase, gameRow.id, mapData);

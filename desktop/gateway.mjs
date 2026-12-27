@@ -160,7 +160,7 @@ function createAuth(sql, secret) {
     const secret = String(rawSecret ?? "");
     if (name.length < 2 || name.length > 24 || /\p{C}/u.test(name)) return { error: "name" };
     // bcrypt ignores everything after 72 bytes.
-    if (secret.length < 6 || Buffer.byteLength(secret) > 72) return { error: "secret" };
+    if (secret.length < 4 || Buffer.byteLength(secret) > 72) return { error: "secret" };
     return sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext(lower(${name})))`;
       const known = await tx`select u.*, u.encrypted_password = extensions.crypt(${secret}, u.encrypted_password) as matches

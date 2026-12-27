@@ -61,9 +61,12 @@ try {
 
   // The test ends while the AI is playing, and a restart would finish that turn.
   for (let wait = 0; ; wait += 1) {
-    const { data: running, error: runningError } = await admin.from("games").select("id").not("ai_runner_locked_at", "is", null);
-    if (runningError) throw runningError;
-    if (!running.length) break;
+    const { data: games, error: gamesError } = await admin.from("games").select("current_turn_player_id,ai_runner_locked_at");
+    if (gamesError) throw gamesError;
+    const { data: aiPlayers, error: playersError } = await admin.from("game_players").select("id").eq("is_ai", true);
+    if (playersError) throw playersError;
+    // The AI may be about to play without holding its lock yet.
+    if (games.every((game) => !game.ai_runner_locked_at && !aiPlayers.some(({ id }) => id === game.current_turn_player_id))) break;
     assert.ok(wait < 60, "the AI turn must end");
     await new Promise((done) => setTimeout(done, 500));
   }

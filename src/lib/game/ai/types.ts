@@ -42,6 +42,8 @@ export interface AiHero {
   mana?: number | null;
   knownSpellIds?: string[] | null;
   experience?: number;
+  specialty?: string | null;
+  artifacts?: unknown;
   armies: AiArmy[];
 }
 

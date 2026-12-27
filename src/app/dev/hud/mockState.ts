@@ -194,6 +194,15 @@ export function buildMockState(): GameState {
         },
       ],
     },
+    adventureVisits: {
+      quests: {
+        p1: {
+          "hut-1": { buildingId: "hut-1", x: 6, y: 9, mapLevel: "surface", goal: { kind: "level", level: 8 }, reward: { kind: "artifact", artifactId: "helm_chaos" }, done: false },
+          "hut-2": { buildingId: "hut-2", x: 12, y: 4, mapLevel: "surface", goal: { kind: "mines", count: 3 }, reward: { kind: "gold", amount: 3000 }, done: false },
+          "hut-3": { buildingId: "hut-3", x: 2, y: 2, mapLevel: "surface", goal: { kind: "resources", resource: "wood", amount: 10 }, reward: { kind: "experience", amount: 1500 }, done: true },
+        },
+      },
+    },
     players: [
       {
         id: "p1",
@@ -207,6 +216,7 @@ export function buildMockState(): GameState {
           {
             id: "h1",
             name: "Leon",
+            specialty: "Archers",
             class: HeroClass.KNIGHT,
             level: 5,
             experience: 1200,
@@ -251,7 +261,8 @@ export function buildMockState(): GameState {
             mana: 30,
             hasSpellBook: true,
             knownSpellIds: ["view_air"],
-            artifacts: { inventory: [], equipment: {} },
+            // Two pieces of a set, to preview its bonuses.
+            artifacts: { inventory: [], equipment: { weapon: "titans_gladius", shield: "sentinels_shield" } },
             position: { x: 9, y: 7 },
             movement: 18,
             maxMovement: 18,

@@ -11,6 +11,7 @@ import {
   SPELLS,
   type SpellDefinition,
 } from "@/lib/game/spells";
+import { getSpecialtyStartingSpells, getSpellSpecialtyPower } from "@/lib/game/specialties";
 import { calculateCombatDamageRange } from "@/lib/game/combat/rules";
 import type { CombatBoardUnit, CombatSide, CombatTerrainFeature } from "@/lib/game/types";
 
@@ -23,6 +24,8 @@ export interface AiSpellHero {
   mana: number | null;
   knownSpellIds: string[] | null;
   hasSpellBook: boolean;
+  specialty?: string | null;
+  level?: number | null;
   skills?: Partial<Record<string, "basic" | "advanced" | "expert">>;
 }
 
@@ -73,9 +76,9 @@ export function chooseAiCombatSpell(params: {
   const mana = getHeroMana({ mana: hero.mana, knowledge: hero.knowledge });
   const known = hero.knownSpellIds ?? [];
   // Without an explicit known list, classic heroes are assumed to know low-level spells.
-  const candidates = (known.length > 0
-    ? ALL_COMBAT_SPELLS.filter((spell) => known.includes(spell.id))
-    : ALL_COMBAT_SPELLS.filter((spell) => spell.level <= 2)
+  const candidates = ALL_COMBAT_SPELLS.filter((spell) =>
+    (known.length > 0 ? known.includes(spell.id) : spell.level <= 2)
+    || getSpecialtyStartingSpells(hero.specialty)?.includes(spell.id)
   ).filter((spell) => !AI_SKIP_SPELLS.has(spell.id));
   if (candidates.length === 0) return null;
 
@@ -85,6 +88,8 @@ export function chooseAiCombatSpell(params: {
     side: hero.side,
     spellPower: hero.spellPower,
     skills: hero.skills,
+    specialty: hero.specialty,
+    level: hero.level,
   };
 
   let best: AiSpellChoice | null = null;
@@ -119,7 +124,7 @@ interface SpellEvaluation {
 function evaluateDamageSpell(spell: SpellDefinition, hero: AiSpellHero, units: CombatBoardUnit[]): SpellEvaluation | null {
   const targets = pickDamageTargets(spell, units, hero.side);
   if (targets.length === 0) return null;
-  const baseDamage = calculateSpellDamage(spell, hero.spellPower, 0);
+  const baseDamage = calculateSpellDamage(spell, hero.spellPower + getSpellSpecialtyPower(hero.specialty, hero.level, spell), 0);
   let totalDamage = 0;
   let totalKills = 0;
   const primary = targets[0];

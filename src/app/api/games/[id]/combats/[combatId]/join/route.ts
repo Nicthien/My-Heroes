@@ -18,6 +18,8 @@ import { getArmyNativeTerrain } from "@/lib/game/native-terrain";
 import type { CombatBoardUnit, CombatSide, CombatTerrainFeature, GameMap, TerrainType, UnitStack } from "@/lib/game/types";
 
 type JoinHero = {
+  specialty?: string | null;
+  level?: number;
   id: string;
   x: number;
   y: number;
@@ -168,7 +170,12 @@ async function handleReinforcementDecision({
     .find((hero) => hero.id === reinforcementRequest.requester_hero_id);
   if (!heroRow) return NextResponse.json({ error: "Héros de renfort introuvable" }, { status: 400 });
 
-  const hero = { id: String(heroRow.id), armies: mapUnitStacks(heroRow.armies) };
+  const hero = {
+    id: String(heroRow.id),
+    armies: mapUnitStacks(heroRow.armies),
+    specialty: heroRow.specialty as string | null,
+    level: Number(heroRow.level ?? 1),
+  };
   const { data: activeCombats, error: activeCombatsError } = await supabase
     .from("combats")
     .select("*, combat_participants(*), combat_reinforcement_requests(*), combat_surrender_negotiations(*), combat_truces(*)")
@@ -320,7 +327,7 @@ async function addHeroToCombat({
   combatId: string;
   playerId: string;
   faction?: string | null;
-  hero: { id: string; armies: UnitStack[] };
+  hero: { id: string; armies: UnitStack[]; specialty?: string | null; level?: number };
   side: CombatSide;
 }) {
   const { data: participantRow, error: insertError } = await supabase
@@ -368,6 +375,8 @@ async function addHeroToCombat({
       participantId: participantRow.id,
       joinsRound: round + 1,
       faction,
+      specialty: hero.specialty,
+      level: hero.level,
       moraleContext: {
         attackerHeroMorale: Number(boardState.moraleContext?.attackerHeroMorale ?? 0),
         defenderHeroMorale: Number(boardState.moraleContext?.defenderHeroMorale ?? 0),

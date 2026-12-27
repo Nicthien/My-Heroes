@@ -1227,6 +1227,18 @@ test("Combat: a blocked shooter repositions to a safe firing cell", () => {
   assert(getHexDistance(dest, blocker) > 1, `archer should end out of melee contact, dist=${getHexDistance(dest, blocker)}`);
 });
 
+test("Combat: a unit that already waited never waits again", () => {
+  // An ally in contact could finish the target, so the actor waits for it, but only once.
+  const actor = combatUnit({ id: "actor", side: "attacker", q: 0, r: 4, speed: 3, count: 1, minDamage: 1, maxDamage: 1 });
+  const ally = combatUnit({ id: "ally", side: "attacker", q: 9, r: 4, count: 100, minDamage: 10, maxDamage: 10 });
+  const target = combatUnit({ id: "target", side: "defender", q: 10, r: 4, count: 5, health: 50, maxHealth: 10 });
+  const first = chooseAiCombatAction(actor, [actor, ally, target], [], COMBAT_STATS);
+  assert(first.type === "WAIT", `expected WAIT, got ${first.type}`);
+  const waited = { ...actor, waited: true };
+  const second = chooseAiCombatAction(waited, [waited, ally, target], [], COMBAT_STATS);
+  assert(second.type !== "WAIT", "a second WAIT leaves the combat stuck");
+});
+
 let failed = 0;
 for (const t of tests) {
   try {

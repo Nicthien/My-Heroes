@@ -34,6 +34,9 @@ from `package.json`. Needed once in `.desktop/` (ignored by git):
 | --- | --- |
 | `node desktop/check.mjs` | the web gameplay test passes on the local servers |
 | `npx tsx desktop/play.mjs` | a full offline game against the AI |
+| `npx tsx desktop/ai-speed.mjs` | nothing to pass: prints where the time of each AI turn goes |
+| `npx tsx desktop/rules-check.mjs` | difficulty, specialties, Scholar, Learning and week events on the local database |
+| `npx tsx desktop/campaign-check.mjs` | campaign missions, starting bonuses, victory, and every kind of quest on the local database |
 | `node desktop/saves-check.mjs` | saves, restore, crash and power cut |
 | `node desktop/friends-check.mjs` | two players, closed doors, restart. Needs a network |
 | `node desktop/app/check.mjs` | the packaged app: launch, isolation, close, kill |

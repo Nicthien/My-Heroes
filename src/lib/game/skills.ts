@@ -68,7 +68,7 @@ export const SKILL_DEFINITIONS: SkillDefinition[] = [
   { id: "intelligence", label: "Intelligence", description: tiered("+25%", "+50%", "+100%", "de mana maximum.") },
   { id: "eagle_eye", label: "Œil d'aigle", description: flat("Apprend les sorts adverses lancés en combat.") },
   { id: "learning", label: "Apprentissage", description: tiered("+5%", "+10%", "+15%", "d'expérience gagnée.") },
-  { id: "scholar", label: "Érudit", description: flat("Permet d'échanger des sorts entre héros adjacents.") },
+  { id: "scholar", label: "Érudit", description: tiered("2", "3", "4", "est le niveau maximal des sorts échangés entre héros qui se rencontrent.") },
   { id: "first_aid", label: "Premiers secours", description: flat("Améliore la tente de soins.") },
   { id: "navigation", label: "Navigation", description: tiered("+50%", "+100%", "+150%", "de mouvement en mer.") },
   { id: "estates", label: "Domaines", description: tiered("+125", "+250", "+500", "or par jour.") },
@@ -251,6 +251,11 @@ export function getScoutingBonus(skills: HeroSkills | null | undefined): number 
 export function getIntelligencePercent(skills: HeroSkills | null | undefined): number {
   const lvl = getSkillLevelValue(skills, "intelligence");
   return lvl === 1 ? 25 : lvl === 2 ? 50 : lvl === 3 ? 100 : 0;
+}
+
+// Learning raises every experience gain: +5% / +10% / +15%.
+export function getLearningPercent(skills: HeroSkills | null | undefined): number {
+  return getSkillLevelValue(skills, "learning") * 5;
 }
 
 // Mysticism regenerates spell points each day: +1 / +2 / +3 per day.

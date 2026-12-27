@@ -27,6 +27,7 @@ import {
   isShipyardBuilding,
 } from "@/lib/game/town-buildings";
 import { GRAIL_ARTIFACT_ID, normalizeArtifactBag } from "@/lib/game/artifacts";
+import { getSpecialtyStartingSpells, getSpecialtyWarMachines } from "@/lib/game/specialties";
 import { SPELLS } from "@/lib/game/spells";
 import { BuildingType, Faction, type GameMap, type HeroClass, type Resources, type UnitType } from "@/lib/game/types";
 import type { MinimalHero, MinimalPlayer, MinimalTown, SupabaseAdminClient } from "./types";
@@ -387,7 +388,8 @@ export async function handleTownAction({
       luck: stats.luck,
       mana: stats.knowledge * 10,
       has_spell_book: true,
-      known_spells: null,
+      known_spells: getSpecialtyStartingSpells(template.specialty),
+      war_machines: getSpecialtyWarMachines(template.specialty) ?? {},
       artifacts: { inventory: [], equipment: {} },
       x: town.x,
       y: town.y,

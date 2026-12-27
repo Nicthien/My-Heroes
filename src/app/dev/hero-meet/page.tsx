@@ -19,9 +19,16 @@ export default function DevHeroMeetPage() {
               ...player,
               heroes: player.heroes.map((hero, hi) =>
                 hi === 0
-                  ? { ...hero, position: { x: 5, y: 5 }, armies: hero.armies.slice(0, 4) }
+                  ? {
+                      ...hero,
+                      position: { x: 5, y: 5 },
+                      armies: hero.armies.slice(0, 4),
+                      // Scholar with a spell the other hero does not know.
+                      skills: { scholar: "basic" as const },
+                      knownSpellIds: ["magic_arrow"],
+                    }
                   : hi === 1
-                  ? { ...hero, position: { x: 5, y: 6 } }
+                  ? { ...hero, position: { x: 5, y: 6 }, hasSpellBook: true, knownSpellIds: [] }
                   : hero,
               ),
             }

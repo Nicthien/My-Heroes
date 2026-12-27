@@ -3,6 +3,7 @@ import {
   areAdventurePositionsAdjacent,
   computeReachableTiles,
   findPath,
+  generateMap,
   findPathToAdjacent,
   getAdventurePathCost,
   getAdventurePathCostAvoiding,
@@ -113,5 +114,25 @@ assert(getArmyNativeTerrain([{ unitType: UnitType.GOBLIN }]) === TerrainType.ROU
 assert(getArmyNativeTerrain([{ unitType: UnitType.TROGLODYTE }]) === TerrainType.SUBTERRANEAN, "all-Dungeon army is native to Subterranean");
 assert(getArmyNativeTerrain([{ unitType: UnitType.GOBLIN }, { unitType: UnitType.PIKEMAN }]) === null, "mixed-faction army has no single native terrain");
 assert(getArmyNativeTerrain([]) === null, "empty army has no native terrain");
+
+// The AI only searches paths to the tiles of `computeReachableTiles`: both must agree
+// on every tile of a real map, last-move diagonal exception included.
+for (const seed of ["REACH-1", "REACH-2", "REACH-3"]) {
+  const generated = generateMap({ width: 36, height: 36, seed, playerCount: 2 });
+  const tiles = generated.tiles.flat();
+  const starts = tiles.filter((item) => item.isPassable && !item.object);
+  for (const from of [starts[Math.floor(starts.length / 4)], starts[Math.floor(starts.length / 2)]]) {
+    for (const movement of [430, 1500]) {
+      const reachable = computeReachableTiles(generated, from, movement);
+      assert(reachable.size > 1, "the start tile must not be enclosed");
+      // A far search is slow: sample its targets, and check every tile of the short one.
+      const targets = movement > 1000 ? tiles.filter((_, index) => index % 7 === 0) : tiles;
+      for (const to of targets) {
+        const found = findPath(generated, from, to, movement).length > 0;
+        assert(found === reachable.has(`${to.x},${to.y}`), `reachability mismatch: ${seed} ${from.x},${from.y} -> ${to.x},${to.y} (${movement} PM)`);
+      }
+    }
+  }
+}
 
 console.log("Adventure movement rules validated.");

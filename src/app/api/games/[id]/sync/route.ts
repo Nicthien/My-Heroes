@@ -3,7 +3,7 @@ import { requireCurrentUser } from "@/lib/auth";
 import { resumeAiActivityUntilHuman } from "@/lib/game/ai/simple-ai";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getGameSyncWithRelations } from "@/lib/supabase/game-db";
-import { buildViewerGrailHint, computeTurnProgressRatio, getAllTileKeys, sanitizeCombatForViewer, sanitizePlayerForViewer, stripGrailFromGameConfig } from "../shared";
+import { buildViewerGrailHint, computeTurnProgressRatio, getAllTileKeys, sanitizeCombatForViewer, sanitizeMapStateForViewer, sanitizePlayerForViewer, stripGrailFromGameConfig } from "../shared";
 import { enforceTurnTimeout } from "@/lib/game/server/turnTimeout";
 import { computeDbPlayerScore, type DbScorablePlayer } from "@/lib/game/score";
 
@@ -82,7 +82,7 @@ export async function GET(
     currentTurnPlayerId: game.currentTurnPlayerId,
     currentTurnStartedAt: game.currentTurnStartedAt,
     updatedAt: game.updatedAt,
-    mapState: game.mapState,
+    mapState: sanitizeMapStateForViewer(game.mapState, player?.id),
     gameConfig: stripGrailFromGameConfig(game.gameConfig),
     grailHint: buildViewerGrailHint(game, player?.id, isSpectator),
     players: players.map((item) => ({

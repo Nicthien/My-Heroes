@@ -141,11 +141,27 @@ export function rollAiPersonality(seed: string, difficulty: AiDifficulty): AiPer
   return "BALANCED";
 }
 
+// Personality values were tuned on the easy level: scale them so that a harder AI
+// stays bolder whatever its personality.
+const PERSONALITY_SCALE: Record<AiDifficulty, AiDifficultyProfile> = {
+  simple: { neutralPowerRatio: 1, humanPowerRatio: 1, threatWeight: 1, explorationWeight: 1, economyWeight: 1, aggressionWeight: 1 },
+  normal: { neutralPowerRatio: 0.95, humanPowerRatio: 0.9, threatWeight: 0.9, explorationWeight: 1, economyWeight: 1.05, aggressionWeight: 1.2 },
+  hard: { neutralPowerRatio: 0.88, humanPowerRatio: 0.8, threatWeight: 0.75, explorationWeight: 1, economyWeight: 1.1, aggressionWeight: 1.45 },
+};
+
 export function mergeDifficultyProfile(
   base: AiDifficultyProfile,
   personality: AiPersonality,
+  difficulty: AiDifficulty = "simple",
 ): AiDifficultyProfile {
-  const overrides = AI_PERSONALITY_PROFILES[personality].profileOverrides;
+  const scale = PERSONALITY_SCALE[difficulty];
+  const overrides = Object.fromEntries(
+    Object.entries(AI_PERSONALITY_PROFILES[personality].profileOverrides).map(([key, value]) => {
+      const scaled = value * scale[key as keyof AiDifficultyProfile];
+      // Never plan a fight against a stronger army.
+      return [key, key.endsWith("PowerRatio") ? Math.max(1, scaled) : scaled];
+    }),
+  ) as Partial<AiDifficultyProfile>;
   return {
     neutralPowerRatio: overrides.neutralPowerRatio ?? base.neutralPowerRatio,
     humanPowerRatio: overrides.humanPowerRatio ?? base.humanPowerRatio,

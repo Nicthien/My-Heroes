@@ -34,6 +34,20 @@ if (!renderDecorMatch) {
   }
 }
 
+// A creature declared as animated without its movement sheet would be invisible in combat.
+const unitEnum = fs.readFileSync(path.join(root, "src", "lib", "game", "types.ts"), "utf8").match(/export enum UnitType \{([\s\S]*?)\n\}/);
+const stillUnits = fs.readFileSync(path.join(root, "src", "components", "game", "combat", "AnimatedUnitSprite.tsx"), "utf8")
+  .match(/const STILL_UNITS[\s\S]*?\n\]\);/);
+if (!unitEnum || !stillUnits) {
+  failures.push("Could not locate UnitType or STILL_UNITS to check the creature movement sheets.");
+} else {
+  const still = new Set([...stillUnits[0].matchAll(/UnitType\.(\w+)/g)].map(([, name]) => name));
+  for (const [, name, type] of unitEnum[1].matchAll(/(\w+) = "(\w+)"/g)) {
+    const sheet = path.join("public", "assets", "sprites", "units", "animated", `${type}.webp`);
+    if (!still.has(name) && !fs.existsSync(path.join(root, sheet))) failures.push(`Missing movement sheet: ${sheet}`);
+  }
+}
+
 if (failures.length > 0) {
   console.error("Visual asset validation failed:");
   for (const failure of failures) console.error(`- ${failure}`);

@@ -12,6 +12,10 @@ Ce jeu est un projet personnel developpe sur mon temps libre. Si il vous plait e
 
 My Heroes est un jeu de strategie au tour par tour ou les joueurs explorent une carte, collectent des ressources, recrutent des heros et des armees, et affrontent leurs adversaires dans des batailles tactiques. Le projet est construit avec Next.js, Supabase et Phaser.
 
+## Jouer sous Windows
+
+Telechargez `My-Heroes-1.5.0-Setup.exe` depuis la [derniere version publiee](https://github.com/Nicthien/My-Heroes/releases/latest) et lancez-le. Rien d'autre n'est a installer, et le jeu fonctionne sans Internet. Pour jouer a plusieurs : [Jouer entre amis](desktop/JOUER-ENTRE-AMIS.md).
+
 ## Site public et guide
 
 - Vitrine : [https://myheroes.nthstudio.eu/](https://myheroes.nthstudio.eu/)
@@ -153,4 +157,4 @@ local, `npm run admin:ensure` fait la même chose à la demande.
 
 ## Licence
 
-Projet personnel, tous droits reserves.
+Projet personnel, tous droits reserves sur le code et les images. Jouer et partager l'installateur officiel est permis, gratuitement : voir [LICENSE](LICENSE).

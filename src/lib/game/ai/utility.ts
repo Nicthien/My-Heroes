@@ -1,4 +1,5 @@
 import {
+  computeReachableTiles,
   findPath,
   findPathToAdjacent,
   getAdventurePathCost,
@@ -16,6 +17,7 @@ import { mapLevels, normalizeMapLevel, SURFACE_LEVEL, withActiveMapLayer } from 
 import { getAdventureBuildingExhaustion, getAdventureBuildingRule } from "@/lib/game/adventure-buildings";
 import { addUnitsToStacks, sortedStacks } from "@/lib/game/army-stacks";
 import { tierForUnit, UNIT_RULES, type ResourceCost } from "@/lib/game/economy";
+import { isQuestGoalMet, readQuestLogs } from "@/lib/game/quests";
 import { createExternalDwellingState, isExternalDwellingType, normalizeExternalDwellingState, type ExternalDwellingStateMap } from "@/lib/game/external-dwellings";
 import { AdventureBuildingType, ResourceBuildingType, type GameMap, type MapLevelId, type MapObject, type Position, type Resources } from "@/lib/game/types";
 import {
@@ -94,10 +96,13 @@ function generateObjectives(context: AiContext, hero: AiHero): AiObjective[] {
     });
   }
 
+  // Searching a path to an out-of-reach tile scans the whole area around the hero:
+  // find the tiles in reach once instead of failing on each of the others.
+  const reachable = computeReachableTiles(context.map, start, hero.movement);
   for (const row of context.map.tiles) {
     for (const tile of row) {
       const position = { x: tile.x, y: tile.y };
-      if (!context.explored.has(tileKey(position))) continue;
+      if (!reachable.has(tileKey(position)) || !context.explored.has(tileKey(position))) continue;
       if (position.x === start.x && position.y === start.y) continue;
       if (!isTileTraversable(tile)) continue;
 
@@ -195,6 +200,8 @@ function generateObjectives(context: AiContext, hero: AiHero): AiObjective[] {
         defense: target.defense,
         morale: target.morale,
         luck: target.luck,
+        specialty: target.specialty,
+        level: target.level,
         armies: target.armies,
       };
       objectives.push(attachLoss({
@@ -743,7 +750,21 @@ function canAiUseAdventureBuilding(context: AiContext, hero: AiHero, object: Map
   if (subtype === "cartographer") return context.player.gold >= 10000;
   if (subtype === "tree_of_knowledge") return context.player.gold >= 2000;
   if (subtype === "school_of_war" || subtype === "school_of_magic") return context.player.gold >= 1000;
+  if (subtype === "seer_hut") return isSeerHutUseful(context, hero, object.id);
   return true;
+}
+
+/** A hut is worth the trip to discover its quest, then only once the goal is met. */
+function isSeerHutUseful(context: AiContext, hero: AiHero, hutId: string) {
+  const quest = readQuestLogs(context.mapState)[context.player.id]?.[hutId];
+  if (!quest) return true;
+  return !quest.done && isQuestGoalMet(quest.goal, {
+    heroLevel: Number(hero.level ?? 1),
+    heroArtifacts: hero.artifacts,
+    resources: playerResources(context.player),
+    mineCount: context.player.resourceBuildings?.length ?? 0,
+    defeatedMonsterIds: context.killedNeutralArmies,
+  });
 }
 
 function canAiUseExternalDwelling(context: AiContext, hero: AiHero, object: MapObject) {

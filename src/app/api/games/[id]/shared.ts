@@ -1,4 +1,5 @@
 import { computeGrailHintFromCounts, countVisitedObelisks, getGrailLocation, getObeliskIds, type GrailHint } from "@/lib/game/grail";
+import { readQuestLogs } from "@/lib/game/quests";
 import type { GameMap } from "@/lib/game/types";
 
 /**
@@ -39,6 +40,13 @@ export function buildViewerGrailHint(
     mapHeight: Number(game.mapHeight ?? map?.height ?? 0),
     dug,
   });
+}
+
+/** Quests name hidden targets: each player only receives their own log. */
+export function sanitizeMapStateForViewer(mapState: unknown, viewerPlayerId: string | undefined): unknown {
+  const logs = readQuestLogs(mapState);
+  const own = viewerPlayerId ? logs[viewerPlayerId] : undefined;
+  return { ...(mapState as Record<string, unknown> | null), quests: own && viewerPlayerId ? { [viewerPlayerId]: own } : {} };
 }
 
 /** Remove the secret buried-Grail location from the game_config sent to clients. */

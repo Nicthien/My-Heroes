@@ -41,6 +41,8 @@ import { localizedServerMessage } from "@/lib/i18n/serverMessages";
 import type { Locale } from "@/lib/i18n/types";
 
 type TFn = (key: TranslationKey, params?: Record<string, string | number>) => string;
+import type { AiDifficulty } from "@/lib/game/ai/types";
+import { CampaignDialog } from "./CampaignDialog";
 import { CreateGameWizard } from "./CreateGameWizard";
 import { JoinGameWizard } from "./JoinGameWizard";
 import { ChangelogModal } from "./ChangelogModal";
@@ -53,6 +55,9 @@ import { RenderPerformanceWarning } from "./RenderPerformanceWarning";
 import type { LeaderboardEntry } from "@/app/api/leaderboard/route";
 import { isLocalFriend, isLocalMode } from "@/lib/config/supabaseEnv";
 import { LocalFriends } from "./LocalFriends";
+import { JoinFriend } from "./JoinFriend";
+import type { GameMode } from "./GameModeSelect";
+import { fetchLocalService } from "./localService";
 import { LocalSaves } from "./LocalSaves";
 import { GuestAccountConversionModal } from "@/components/auth/GuestAccountConversionModal";
 
@@ -183,6 +188,7 @@ function DashboardContent() {
   const { locale, setLocale, t } = useI18n();
   const searchParams = useSearchParams();
   const createRequested = searchParams.get("create") === "1";
+  const campaignRequested = searchParams.get("campaign") === "1";
   const { shouldShow: showSupportPrompt, dismiss: dismissSupportPrompt } = useSupportPrompt();
   const [games, setGames] = useState<GameInfo[]>([]);
   const [openGames, setOpenGames] = useState<OpenGame[]>([]);
@@ -190,9 +196,11 @@ function DashboardContent() {
   const [creating, setCreating] = useState(false);
   const [showCreate, setShowCreate] = useState(createRequested);
   const [createStep, setCreateStep] = useState<1 | 2>(1);
+  const [showCampaign, setShowCampaign] = useState(campaignRequested);
   const [showJoin, setShowJoin] = useState(false);
   const [joinStep, setJoinStep] = useState<1 | 2>(1);
   const [showOptions, setShowOptions] = useState(false);
+  const [gameMode, setGameMode] = useState<GameMode | null>(null);
   const [showFriends, setShowFriends] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [showChangelog, setShowChangelog] = useState(false);
@@ -227,6 +235,7 @@ function DashboardContent() {
   const [victoryType, setVictoryType] = useState<VictoryConditionType>("KING");
   const [goldTarget, setGoldTarget] = useState(DEFAULT_GOLD_TARGET);
   const [turnLimit, setTurnLimit] = useState(DEFAULT_TURN_LIMIT);
+  const [aiDifficulty, setAiDifficulty] = useState<AiDifficulty>("normal");
   const [turnTimerEnabled, setTurnTimerEnabled] = useState(false);
   const [turnTimerValue, setTurnTimerValue] = useState(5);
   const [turnTimerUnit, setTurnTimerUnit] = useState<TurnTimerUnit>("minutes");
@@ -422,9 +431,9 @@ function DashboardContent() {
   }, [loadMyGames, loadLeaderboard, status]);
 
   useEffect(() => {
-    if (status !== "authenticated" || !createRequested) return;
+    if (status !== "authenticated" || !(createRequested || campaignRequested)) return;
     router.replace("/dashboard", { scroll: false });
-  }, [createRequested, router, status]);
+  }, [campaignRequested, createRequested, router, status]);
 
   useEffect(() => {
     if (!showJoin) return;
@@ -581,11 +590,21 @@ function DashboardContent() {
         undergroundEnabled,
         victory: buildVictoryPayload(victoryType, goldTarget, turnLimit),
         turnTimeLimit: turnTimerEnabled ? turnTimerToSeconds(turnTimerValue, turnTimerUnit) : null,
+        aiDifficulty,
         ...(isAdmin ? {} : { faction: selectedFaction }),
       }),
     });
     if (res.ok) {
       const game = await res.json();
+      try {
+        // Either request may fail: the game then opens on its waiting room, which offers the same button.
+        const ready = gameMode === "solo" ? await fetchWithAuth(`/api/games/${game.id}/start`, { method: "POST" })
+          : gameMode === "multi" && localMode && !localFriend ? await fetchLocalService("/friends/open", { method: "POST" })
+          : null;
+        if (ready && !ready.ok) console.error(`${gameMode} game not ready: ${ready.status}`);
+      } catch (readyError) {
+        console.error(readyError);
+      }
       router.push(`/game/${game.id}${isAdmin ? "?admin=1" : ""}`);
     } else {
       const data = await parseJsonResponse(res);
@@ -741,19 +760,29 @@ function DashboardContent() {
           </div>
           <div className="grid grid-cols-1 gap-2 sm:flex sm:gap-3">
             <button
-              onClick={() => { setCreateStep(1); setShowCreate(true); setShowJoin(false); setShowOptions(false); setShowRmgPreview(false); }}
+              onClick={() => { setGameMode(null); setCreateStep(1); setShowCreate(true); setShowJoin(false); setShowOptions(false); setShowRmgPreview(false); }}
               disabled={guestHasCreatedGame}
               className="touch-target rounded-lg border border-amber-400/60 bg-gradient-to-b from-amber-600 to-amber-800 px-4 py-3 font-black uppercase tracking-wider text-amber-50 shadow-[inset_0_0_0_1px_rgba(252,211,77,0.3)] transition hover:from-amber-500 hover:to-amber-700 disabled:cursor-not-allowed disabled:opacity-45 sm:px-6"
             >
               {t("dashboard.newGame")}
             </button>
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => { setShowCampaign(true); setShowCreate(false); setShowJoin(false); setShowOptions(false); setShowRmgPreview(false); }}
+                data-testid="open-campaign"
+                className="touch-target rounded-lg border border-violet-400/60 bg-gradient-to-b from-violet-700 to-violet-900 px-4 py-3 font-black uppercase tracking-wider text-violet-50 shadow-[inset_0_0_0_1px_rgba(196,181,253,0.3)] transition hover:from-violet-600 hover:to-violet-800 sm:px-6"
+              >
+                {t("campaign.button")}
+              </button>
+            )}
             {localMode && !localFriend && (
               <button
                 type="button"
                 onClick={() => { setShowFriends(true); setShowCreate(false); setShowJoin(false); setShowOptions(false); setShowRmgPreview(false); }}
                 className="touch-target rounded-lg border border-emerald-400/60 bg-gradient-to-b from-emerald-600 to-emerald-800 px-4 py-3 font-black uppercase tracking-wider text-emerald-50 shadow-[inset_0_0_0_1px_rgba(110,231,183,0.3)] transition hover:from-emerald-500 hover:to-emerald-700 sm:px-6"
               >
-                {t("friends.button")}
+                {t("friends.joinTitle")}
               </button>
             )}
             {!isAdmin && (!localMode || localFriend) && (
@@ -1005,7 +1034,12 @@ function DashboardContent() {
                   </button>
                 </div>
               </form>
-              {localMode && !localFriend && <LocalSaves />}
+              {localMode && !localFriend && (
+                <>
+                  <LocalFriends onShowOpenGames={() => { setShowOptions(false); setJoinStep(1); setShowJoin(true); loadOpenGames().catch(() => setOpenGames([])); }} />
+                  <LocalSaves />
+                </>
+              )}
             </div>
           </div>
         )}
@@ -1032,11 +1066,21 @@ function DashboardContent() {
           />
         )}
 
+        {showCampaign && !isAdmin && status === "authenticated" && (
+          <CampaignDialog
+            fetchWithAuth={fetchWithAuth}
+            onOpenGame={(gameId) => { useGameStore.getState().resetGame(); router.push(`/game/${gameId}`); }}
+            onClose={() => setShowCampaign(false)}
+          />
+        )}
+
         {/* Assistant de création de partie */}
         {showCreate && (
           <CreateGameWizard
             step={createStep}
             onStepChange={setCreateStep}
+            mode={gameMode}
+            onModeChange={setGameMode}
             isAdmin={isAdmin}
             userName={session?.user?.name}
             gameName={gameName}
@@ -1060,6 +1104,8 @@ function DashboardContent() {
             setGoldTarget={setGoldTarget}
             turnLimit={turnLimit}
             setTurnLimit={setTurnLimit}
+            aiDifficulty={aiDifficulty}
+            setAiDifficulty={setAiDifficulty}
             turnTimerEnabled={turnTimerEnabled}
             setTurnTimerEnabled={setTurnTimerEnabled}
             turnTimerValue={turnTimerValue}
@@ -1090,10 +1136,7 @@ function DashboardContent() {
 
         {/* Assistant pour rejoindre une partie */}
         {showFriends && (
-          <LocalFriends
-            onClose={() => setShowFriends(false)}
-            onShowOpenGames={() => { setShowFriends(false); setJoinStep(1); setShowJoin(true); }}
-          />
+          <JoinFriend onClose={() => setShowFriends(false)} />
         )}
 
         {showJoin && (

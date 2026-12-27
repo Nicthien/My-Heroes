@@ -22,6 +22,10 @@ The root route is a server-rendered public page. Every editorial guide page has
 its own canonical URL, while authentication, dashboard, game, and development
 screens are excluded from search indexing.
 
+## Play on Windows
+
+Download `My-Heroes-1.5.0-Setup.exe` from the [latest release](https://github.com/Nicthien/My-Heroes/releases/latest) and run it. Nothing else to install, and the game works offline.
+
 ## Prerequisites
 
 - Node.js 20.9+
@@ -145,4 +149,4 @@ admin:ensure` does the same on demand.
 
 ## License
 
-Personal project, all rights reserved.
+Personal project, all rights reserved on the code and artwork. Playing and sharing the official installer is allowed, free of charge: see [LICENSE](LICENSE).

@@ -62,7 +62,7 @@ export function InvitationForm({ invitationCode }: { invitationCode: string }) {
         </div>
         <div>
           <label htmlFor="invitation-secret" className={authLabelClass}>{t("invitation.secret")}</label>
-          <input id="invitation-secret" type="password" value={secret} onChange={(event) => setSecret(event.target.value)} className={authInputClass} autoComplete="current-password" minLength={6} required />
+          <input id="invitation-secret" type="password" value={secret} onChange={(event) => setSecret(event.target.value)} className={authInputClass} autoComplete="current-password" minLength={4} required />
           <p className="mt-1 text-xs leading-5 text-amber-100/60">{t("invitation.secretHint")}</p>
         </div>
         <button type="submit" disabled={joining} className={authPrimaryButtonClass}>

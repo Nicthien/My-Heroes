@@ -38,7 +38,7 @@ import { computeRaisedSkeletons } from "@/lib/game/combat/necromancy";
 import { computeSurrenderGoldCost } from "@/lib/game/combat/surrender";
 import { UNIT_RULES } from "@/lib/game/economy";
 import { HERO_ARMY_STACK_LIMIT } from "@/lib/game/army-stacks";
-import type { HeroSkills } from "@/lib/game/skills";
+import { withSpecialtySkills } from "@/lib/game/specialties";
 import { applyHeroExperienceGain } from "@/lib/game/server/level-up";
 import { recordGameAction, recordTownCaptureFromCombat, sanitizeActionForLog } from "@/lib/game/server/action-log";
 import { applyCombatScoreOutcome, applyConcessionScoreOutcome } from "@/lib/game/server/score-stats";
@@ -293,6 +293,8 @@ export async function POST(
         side: caster.side,
         spellPower: casterStats.spellPower,
         skills: (caster.hero.skills ?? {}) as Partial<Record<string, "basic" | "advanced" | "expert">>,
+        specialty: caster.hero.specialty,
+        level: caster.hero.level,
       },
       action: action as CombatSpellAction,
       terrain: boardState.terrain ?? [],
@@ -568,6 +570,8 @@ export async function POST(
           knownSpellIds: (attackerHero.known_spells as string[] | null) ?? null,
           hasSpellBook: attackerHero.has_spell_book !== false,
           skills: (attackerHero.skills as Partial<Record<string, "basic" | "advanced" | "expert">>) ?? undefined,
+          specialty: attackerHero.specialty,
+          level: attackerHero.level,
         }
       : null,
     defender: combat.defender_player_id && combat.defender_hero_id && aiPlayerIds.has(combat.defender_player_id) && defenderHero
@@ -581,6 +585,8 @@ export async function POST(
           knownSpellIds: (defenderHero.known_spells as string[] | null) ?? null,
           hasSpellBook: defenderHero.has_spell_book !== false,
           skills: (defenderHero.skills as Partial<Record<string, "basic" | "advanced" | "expert">>) ?? undefined,
+          specialty: defenderHero.specialty,
+          level: defenderHero.level,
         }
       : null,
   };
@@ -1115,10 +1121,14 @@ async function fetchCombatHero(
 ): Promise<{ data: SpellHeroRow | null; error: { message: string; details?: string | null; code?: string } | null }> {
   const full = await supabase
     .from("heroes")
-    .select("id,game_player_id,attack,defense,spell_power,knowledge,morale,luck,mana,has_spell_book,known_spells,artifacts,skills")
+    .select("id,game_player_id,attack,defense,spell_power,knowledge,morale,luck,mana,has_spell_book,known_spells,artifacts,skills,specialty,level")
     .eq("id", heroId)
     .single();
-  if (!full.error) return full as { data: SpellHeroRow | null; error: { message: string; details?: string | null; code?: string } | null };
+  if (!full.error) {
+    // The row is only read for combat effects, so its skills include the specialty rank.
+    const row = full.data as SpellHeroRow;
+    return { data: { ...row, skills: withSpecialtySkills(row.skills, row.specialty) }, error: null };
+  }
   if (isMissingSkillsSchemaError(full.error)) {
     const withoutSkills = await supabase
       .from("heroes")
@@ -1201,6 +1211,8 @@ type SpellHeroRow = {
   known_spells?: string[] | null;
   artifacts?: unknown;
   skills?: Partial<Record<string, "basic" | "advanced" | "expert">> | null;
+  specialty?: string | null;
+  level?: number | null;
 };
 
 function executeActionThenNeutralTurns(params: {
@@ -1773,11 +1785,11 @@ async function applyEagleEye(
   if (!observerHeroId) return;
   const { data: hero } = await supabase
     .from("heroes")
-    .select("skills,known_spells,has_spell_book")
+    .select("skills,specialty,known_spells,has_spell_book")
     .eq("id", observerHeroId)
     .maybeSingle();
   if (!hero || hero.has_spell_book === false) return;
-  const lvl = ((hero.skills ?? {}) as Record<string, string>).eagle_eye;
+  const lvl = withSpecialtySkills(hero.skills as Record<string, string> | null, hero.specialty).eagle_eye;
   if (!lvl) return;
   const maxSpellLevel = lvl === "expert" ? 4 : lvl === "advanced" ? 3 : 2;
   const spellLevel = spell.level ?? 1;
@@ -1822,9 +1834,9 @@ async function applyNecromancyPostCombat(
   before: CombatBoardUnit[],
   after: CombatBoardUnit[],
 ) {
-  const { data: hero } = await supabase.from("heroes").select("id,skills").eq("id", winnerHeroId).maybeSingle();
+  const { data: hero } = await supabase.from("heroes").select("id,skills,specialty").eq("id", winnerHeroId).maybeSingle();
   if (!hero) return;
-  const skills = (hero.skills ?? {}) as HeroSkills;
+  const skills = withSpecialtySkills(hero.skills as Record<string, string> | null, hero.specialty);
   if (!skills.necromancy) return;
 
   const { data: towns } = await supabase

@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import type { CombatBoardUnit } from "@/lib/game/types";
+import { AnimatedUnitSprite, getAnimatedUnitSheet, type UnitPose } from "./AnimatedUnitSprite";
 import { UnitSilhouette, getUnitModel, getUnitPalette } from "./unitSvg";
 import { getUnitRenderOffsetX, getUnitRenderOffsetY } from "./combatLayout";
 
@@ -11,12 +12,24 @@ import { getUnitRenderOffsetX, getUnitRenderOffsetY } from "./combatLayout";
 // centred above the creature's head rather than over the empty right of the box.
 const STATUS_BADGE_SPRITE_OFFSET_X = 44;
 
+/** Damage dealt and creatures lost, rising above the stack that was hit. */
+export function DamageNumber({ damage, killed }: { damage: number; killed: number }) {
+  return (
+    <span className="combat-damage-number" data-testid="combat-damage-number">
+      -{damage}
+      {killed > 0 && <small>☠ {killed}</small>}
+    </span>
+  );
+}
+
 export function UnitModel({
   unit,
   active,
   attackable,
   damaged = false,
   attacking = null,
+  fallen = false,
+  walking = false,
   lifted = false,
   depthScale = 1,
   interactive = false,
@@ -30,6 +43,10 @@ export function UnitModel({
   attackable: boolean;
   damaged?: boolean;
   attacking?: "mêlée" | "ranged" | null;
+  /** The stack has just been wiped out: it fades away. */
+  fallen?: boolean;
+  /** The stack is on its way to another cell. */
+  walking?: boolean;
   lifted?: boolean;
   depthScale?: number;
   interactive?: boolean;
@@ -43,8 +60,10 @@ export function UnitModel({
   const sideFlip = unit.side === "defender" ? "scaleX(-1)" : "scaleX(1)";
   const renderOffsetX = getUnitRenderOffsetX(unit);
   const renderOffsetY = getUnitRenderOffsetY(unit);
+  const sheet = getAnimatedUnitSheet(unit.unitType);
+  const pose: UnitPose = fallen ? "fall" : attacking ? (attacking === "ranged" ? "shoot" : "attack") : damaged ? "hurt" : walking ? "walk" : "idle";
   const attackClass = attacking
-    ? `combat-unit-attacking-${attacking}-${unit.side}`
+    ? `combat-unit-attacking-${attacking === "ranged" ? "ranged" : "melee"}-${unit.side}`
     : "";
   const moraleIcon = unit.moraleTriggered
     ? {
@@ -78,14 +97,23 @@ export function UnitModel({
       }}
     >
       <span className={`pointer-events-none absolute inset-0 block ${attackClass}`}>
-        <span
-          className="pointer-events-none absolute left-1/2 top-0 block h-[140px] w-[107px] -translate-x-1/2 drop-shadow-[0_10px_8px_rgba(0,0,0,0.55)]"
-          style={{ transform: `translateX(-50%) ${sideFlip}` }}
-        >
-          <UnitSilhouette kind={model} palette={palette} ranged={unit.ranged} unitFaction={ownerFaction} unitType={unit.unitType} />
+        <span className={`pointer-events-none absolute inset-0 block ${fallen ? `combat-unit-fallen ${sheet ? "combat-unit-fallen-drawn" : ""}` : ""}`}>
+          <span
+            className="pointer-events-none absolute left-1/2 top-0 block h-[140px] w-[107px] -translate-x-1/2 drop-shadow-[0_10px_8px_rgba(0,0,0,0.55)]"
+            style={{ transform: `translateX(-50%) ${sideFlip}` }}
+          >
+            {sheet
+              ? <AnimatedUnitSprite key={pose} sheet={sheet} pose={pose} />
+              : <UnitSilhouette kind={model} palette={palette} ranged={unit.ranged} unitFaction={ownerFaction} unitType={unit.unitType} />}
+          </span>
         </span>
       </span>
-      {damaged && <span className="combat-unit-hit-flash absolute left-1/2 top-4 h-24 w-24 -translate-x-1/2 rounded-full bg-red-500/35 blur-sm" />}
+      {damaged && (
+        <span
+          className="combat-unit-hit-flash absolute top-4 h-24 w-24 -translate-x-1/2 rounded-full bg-red-500/35 blur-sm"
+          style={{ left: `calc(50% - ${STATUS_BADGE_SPRITE_OFFSET_X}px)` }}
+        />
+      )}
       {unit.luckTriggered && (
         <span
           className={`${persistentLuckIcon ? "combat-luck-icon-static h-12 w-12" : "combat-luck-icon h-10 w-10"} absolute top-[-20px] grid -translate-x-1/2 place-items-center`}

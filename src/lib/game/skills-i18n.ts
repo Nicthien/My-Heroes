@@ -36,7 +36,7 @@ const SKILL_DESC_EN: Record<SkillId, (level: SkillLevel) => string> = {
   intelligence: tiered("+25%", "+50%", "+100%", "maximum mana."),
   eagle_eye: flat("Learns enemy spells cast in combat."),
   learning: tiered("+5%", "+10%", "+15%", "experience gained."),
-  scholar: flat("Allows exchanging spells between adjacent heroes."),
+  scholar: tiered("2", "3", "4", "is the highest level of spells exchanged when heroes meet."),
   first_aid: flat("Improves the first aid tent."),
   navigation: tiered("+50%", "+100%", "+150%", "movement at sea."),
   estates: tiered("+125", "+250", "+500", "gold per day."),

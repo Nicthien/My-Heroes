@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireCurrentUser } from "@/lib/auth";
+import { getGameCampaignMission } from "@/lib/game/campaign";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { toGame } from "@/lib/supabase/game-db";
 
@@ -18,6 +19,7 @@ export async function GET(request: Request) {
 
   const games = (data ?? [])
     .map(toGame)
+    .filter((game) => !getGameCampaignMission(game.gameConfig))
     .filter((game) => !(game.players as unknown as Array<{ userId: string | null }>).some((player) => player.userId === user.id));
 
   return NextResponse.json(games);

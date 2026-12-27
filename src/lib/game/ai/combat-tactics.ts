@@ -169,7 +169,8 @@ function shouldWaitForAlly(
   terrain: CombatTerrainFeature[],
   sideStats: Record<"attacker" | "defender", AiCombatSideStats>,
 ): boolean {
-  if (target.health <= 0) return false;
+  // A unit waits only once per round: asking again would leave the combat stuck.
+  if (actor.waited || target.health <= 0) return false;
   const myRange = calculateCombatDamageRange({
     attacker: actor,
     defender: target,

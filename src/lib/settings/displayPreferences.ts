@@ -5,6 +5,7 @@
 export const ANIMATIONS_ENABLED_KEY = "my-heroes:display:animations-enabled";
 export const RENDER_QUALITY_KEY = "my-heroes:display:render-quality";
 export const FPS_DISPLAY_KEY = "my-heroes:display:fps-enabled";
+export const END_TURN_REMINDER_KEY = "my-heroes:gameplay:end-turn-reminder";
 export const DISPLAY_PREFERENCE_EVENT = "my-heroes:display-preference-change";
 
 // Render quality mode. "auto" lets the renderer self-adjust (detects software
@@ -82,6 +83,18 @@ export function getSavedFpsDisplay(): boolean {
 export function saveFpsDisplay(enabled: boolean) {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(FPS_DISPLAY_KEY, String(enabled));
+  window.dispatchEvent(new CustomEvent(DISPLAY_PREFERENCE_EVENT));
+}
+
+// Reminder shown when ending a turn while heroes can still move. On by default.
+export function getSavedEndTurnReminder(): boolean {
+  if (typeof window === "undefined") return true;
+  return window.localStorage.getItem(END_TURN_REMINDER_KEY) !== "false";
+}
+
+export function saveEndTurnReminder(enabled: boolean) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(END_TURN_REMINDER_KEY, String(enabled));
   window.dispatchEvent(new CustomEvent(DISPLAY_PREFERENCE_EVENT));
 }
 

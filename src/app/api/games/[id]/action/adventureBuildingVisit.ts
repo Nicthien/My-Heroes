@@ -16,8 +16,10 @@ import { computeVisibleTiles, isTileTraversable } from "@/lib/game/engine";
 import { getObeliskIds, OBELISK_REVEAL_THRESHOLD } from "@/lib/game/grail";
 import { SPELLS, getHeroMana, type SpellId } from "@/lib/game/spells";
 import { applyHeroExperienceGain } from "@/lib/game/server/level-up";
+import { visitSeerHut } from "@/lib/game/server/quests";
+import { describeQuestGoal, describeQuestHandover, describeQuestReward } from "@/lib/game/quests";
 import { getAdventureWeekKey, getLatestMapState } from "./actionHelpers";
-import type { HeroStatKey, MinimalHero, MinimalPlayer, MoveInteraction, SupabaseAdminClient } from "./types";
+import type { AdventureBuildingChoice, HeroStatKey, MinimalHero, MinimalPlayer, MoveInteraction, SupabaseAdminClient } from "./types";
 
 const ADVENTURE_SCHOOL_COST_GOLD = 1000;
 const CARTOGRAPHER_COST_GOLD = 10000;
@@ -31,7 +33,6 @@ const WARRIOR_TOMB_GOLD_REWARD = 700;
 const WARRIOR_TOMB_EXPERIENCE_REWARD = 750;
 const TREE_OF_KNOWLEDGE_COST_GOLD = 2000;
 const TREE_OF_KNOWLEDGE_EXPERIENCE = 2000;
-const SEER_HUT_EXPERIENCE = 1000;
 
 /** Shared, route-owned helpers injected into the adventure building visit flow. */
 export type AdventureVisitHelpers = {
@@ -74,7 +75,7 @@ export async function runAdventureBuildingVisit({
   object: MapObject;
   position: Position;
   explored: Set<string>;
-  choice?: HeroStatKey | "gold" | "experience";
+  choice?: AdventureBuildingChoice["value"];
   helpers: AdventureVisitHelpers;
 }): Promise<MoveInteraction> {
   const { playerResources, updatePlayerResources, addUnitsToHeroArmy } = helpers;
@@ -484,7 +485,7 @@ export async function runAdventureBuildingVisit({
       return { type: "ADVENTURE_BUILDING", buildingType, destination: position, message: "Le puits magique est déjà épuisé aujourd'hui.", alreadyVisited: true };
     }
     const effectiveStats = getEffectiveHeroStatsFromValues(hero);
-    const maxMana = getHeroMana({ mana: null, knowledge: effectiveStats.knowledge, skills: hero.skills });
+    const maxMana = getHeroMana({ mana: null, knowledge: effectiveStats.knowledge, skills: hero.skills, specialty: hero.specialty });
     await supabase.from("heroes").update({ mana: maxMana }).eq("id", hero.id);
     await updateWeeklyAdventureVisit(supabase, gameId, mapState, weeklyAdventureVisits, visitKey, currentDay);
     return { type: "ADVENTURE_BUILDING", buildingType, destination: position, message: "Puits magique visite : mana restauree." };
@@ -492,8 +493,8 @@ export async function runAdventureBuildingVisit({
 
   if (buildingType === AdventureBuildingType.MAGIC_SHRINE) {
     const effectiveStats = getEffectiveHeroStatsFromValues(hero);
-    const maxMana = getHeroMana({ mana: null, knowledge: effectiveStats.knowledge, skills: hero.skills });
-    const currentMana = getHeroMana({ mana: hero.mana, knowledge: effectiveStats.knowledge, skills: hero.skills });
+    const maxMana = getHeroMana({ mana: null, knowledge: effectiveStats.knowledge, skills: hero.skills, specialty: hero.specialty });
+    const currentMana = getHeroMana({ mana: hero.mana, knowledge: effectiveStats.knowledge, skills: hero.skills, specialty: hero.specialty });
     await applyHeroAttributeVisit(supabase, gameId, mapState, hero, heroAdventureVisits, object.id, {
       mana: Math.min(maxMana, currentMana + MAGIC_SHRINE_MANA_RESTORE),
     });
@@ -685,13 +686,27 @@ export async function runAdventureBuildingVisit({
   }
 
   if (buildingType === AdventureBuildingType.SEER_HUT) {
-    const effectiveStats = getEffectiveHeroStatsFromValues(hero);
-    const maxMana = getHeroMana({ mana: null, knowledge: effectiveStats.knowledge, skills: hero.skills });
-    const currentMana = getHeroMana({ mana: hero.mana, knowledge: effectiveStats.knowledge, skills: hero.skills });
-    await supabase.from("heroes").update({ mana: Math.min(maxMana, currentMana + 10) }).eq("id", hero.id);
-    await applyHeroExperienceGain(supabase, gameId, hero.id, hero.experience + SEER_HUT_EXPERIENCE);
-    await updateHeroAdventureVisits(supabase, gameId, mapState, heroAdventureVisits, hero.id, object.id);
-    return { type: "ADVENTURE_BUILDING", buildingType, destination: position, message: "Hutte d'érudit visitée : +1000 XP, +10 mana." };
+    if (hasPlayerVisited(playerAdventureVisits, gamePlayer.id, object.id)) {
+      return { type: "ADVENTURE_BUILDING", buildingType, destination: position, message: "L'érudit n'a plus de quête pour vous.", alreadyVisited: true };
+    }
+    const visit = await visitSeerHut({
+      supabase,
+      gameId,
+      map: mapData,
+      playerId: gamePlayer.id,
+      heroId: hero.id,
+      hut: { id: object.id, x: position.x, y: position.y, mapLevel: hero.mapLevel ?? "surface" },
+      confirmed: choice === "quest",
+    });
+    const { quest } = visit;
+    const base = { type: "ADVENTURE_BUILDING" as const, buildingType, destination: position, buildingId: object.id, quest, questStatus: visit.status };
+    if (visit.status === "done") {
+      return { ...base, message: `Quête accomplie : ${describeQuestReward(quest.reward)}.` };
+    }
+    const message = `${describeQuestGoal(quest.goal)} Récompense : ${describeQuestReward(quest.reward)}.`;
+    return visit.status === "confirm"
+      ? { ...base, message, choices: [{ value: "quest", label: describeQuestHandover(quest, visit.heroArtifacts) }] }
+      : { ...base, message };
   }
 
   if (buildingType === AdventureBuildingType.MERMAID) {
@@ -764,7 +779,6 @@ function isHeroVisitBuilding(type: AdventureBuildingType) {
     AdventureBuildingType.SPELL_SHRINE_2,
     AdventureBuildingType.SPELL_SHRINE_3,
     AdventureBuildingType.TREE_OF_KNOWLEDGE,
-    AdventureBuildingType.SEER_HUT,
     AdventureBuildingType.MERMAID,
     AdventureBuildingType.BUOY,
   ].includes(type);

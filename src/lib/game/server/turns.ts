@@ -26,6 +26,18 @@ import { getTownGoldProduction } from "@/lib/game/town-buildings";
 import { BuildingType, Faction, GameMap, Resources, UnitType } from "@/lib/game/types";
 import { mapLevels } from "@/lib/game/map-levels";
 import { getGameWithRelations, type SupabaseAdmin } from "@/lib/supabase/game-db";
+import { getAiGrowthMultiplier, getAiIncomeMultiplier } from "@/lib/game/ai/difficulty";
+import { getSpecialtyIncome, withSpecialtySkills } from "@/lib/game/specialties";
+import {
+  applyWeekEventToGold,
+  applyWeekEventToGrowth,
+  applyWeekEventToMine,
+  getWeekEvent,
+  getWeekEventManaRegen,
+  getWeekEventMovementPercent,
+  type WeekEventId,
+} from "@/lib/game/week-events";
+import { recordGameAction } from "./action-log";
 import { evaluateGameLifecycle } from "./lifecycle";
 import { recordRoundScoreSnapshots } from "./scoreHistory";
 import type { DbScorablePlayer } from "@/lib/game/score";
@@ -84,6 +96,8 @@ interface MinimalResourceBuilding {
 
 interface MinimalPlayer {
   id: string;
+  isAi?: boolean;
+  aiDifficulty?: string | null;
   isAlive?: boolean;
   turnOrder?: number;
   faction?: string;
@@ -163,6 +177,7 @@ export async function completePlayerTurn(
 
   const nextTurnNumber = turnNumber + 1;
   const shouldApplyWeeklyGrowth = isStartOfWeek(nextTurnNumber);
+  const weekEvent = getWeekEvent(gameId, nextTurnNumber);
   const mapState = (game.mapState as Record<string, unknown>) ?? {};
   const signaledLighthouses = (mapState.signaledLighthouses as Record<string, string[]> | undefined) ?? {};
   const mapData = game.mapData as GameMap | undefined;
@@ -176,13 +191,14 @@ export async function completePlayerTurn(
     for (const building of player.resourceBuildings ?? []) {
       const rule = RESOURCE_BUILDING_RULES.find((r) => r.type === building.buildingType);
       if (rule) {
-        goldIncome += rule.production.gold ?? 0;
-        woodIncome += rule.production.wood ?? 0;
-        oreIncome += rule.production.ore ?? 0;
-        mercuryIncome += rule.production.mercury ?? 0;
-        crystalsIncome += rule.production.crystals ?? 0;
-        gemsIncome += rule.production.gems ?? 0;
-        sulfurIncome += rule.production.sulfur ?? 0;
+        const production = applyWeekEventToMine(weekEvent, rule.production);
+        goldIncome += production.gold ?? 0;
+        woodIncome += production.wood ?? 0;
+        oreIncome += production.ore ?? 0;
+        mercuryIncome += production.mercury ?? 0;
+        crystalsIncome += production.crystals ?? 0;
+        gemsIncome += production.gems ?? 0;
+        sulfurIncome += production.sulfur ?? 0;
       }
     }
 
@@ -208,7 +224,24 @@ export async function completePlayerTurn(
     }
 
     for (const hero of player.heroes ?? []) {
-      goldIncome += getEstatesGold(hero.skills);
+      const specialtyIncome = getSpecialtyIncome(hero.specialty);
+      goldIncome += getEstatesGold(withSpecialtySkills(hero.skills, hero.specialty)) + (specialtyIncome.gold ?? 0);
+      mercuryIncome += specialtyIncome.mercury ?? 0;
+      crystalsIncome += specialtyIncome.crystals ?? 0;
+      gemsIncome += specialtyIncome.gems ?? 0;
+      sulfurIncome += specialtyIncome.sulfur ?? 0;
+    }
+    goldIncome = applyWeekEventToGold(weekEvent, goldIncome);
+
+    const aiIncome = getAiIncomeMultiplier(player);
+    if (aiIncome !== 1) {
+      goldIncome = Math.floor(goldIncome * aiIncome);
+      woodIncome = Math.round(woodIncome * aiIncome);
+      oreIncome = Math.round(oreIncome * aiIncome);
+      mercuryIncome = Math.round(mercuryIncome * aiIncome);
+      crystalsIncome = Math.round(crystalsIncome * aiIncome);
+      gemsIncome = Math.round(gemsIncome * aiIncome);
+      sulfurIncome = Math.round(sulfurIncome * aiIncome);
     }
 
     await updatePlayerResources(supabase, player.id, {
@@ -240,9 +273,11 @@ export async function completePlayerTurn(
       const base = isOnWater ? BOAT_DAILY_MOVEMENT : getDailyAdventureMovement(hero.armies);
       const seaTownBonus = isOnWater ? lighthouseCount * 500 + townLighthouseBonus : 0;
       const artifactBonus = getEffectiveHeroMovementBonus(hero, isOnWater);
-      const logisticsPct = getLogisticsPercent(hero.skills);
-      const navigationPct = isOnWater ? getNavigationPercent(hero.skills) : 0;
-      const skillBonus = Math.floor(base * (logisticsPct + navigationPct) / 100);
+      const skills = withSpecialtySkills(hero.skills, hero.specialty);
+      const logisticsPct = getLogisticsPercent(skills);
+      const navigationPct = isOnWater ? getNavigationPercent(skills) : 0;
+      const eventPct = getWeekEventMovementPercent(weekEvent);
+      const skillBonus = Math.floor(base * (logisticsPct + navigationPct + eventPct) / 100);
       const dailyMovement = base + seaTownBonus + artifactBonus + skillBonus;
       const heroUpdate: Record<string, unknown> = {
         movement: dailyMovement,
@@ -254,16 +289,16 @@ export async function completePlayerTurn(
         (town) => town.x === hero.x && town.y === hero.y
       );
       const knowledge = Number((hero as unknown as { knowledge?: number }).knowledge ?? 0);
-      const maxMana = getHeroMaxMana({ knowledge, skills: hero.skills });
+      const maxMana = getHeroMaxMana({ knowledge, skills });
       if (visitingMageGuildTown) {
         // A town with a Mage Guild fully restores spell points (Intelligence-aware ceiling).
         heroUpdate.mana = maxMana;
       } else {
         // Mysticism passively regenerates spell points each day, capped at the maximum.
-        const mysticismRegen = getMysticismRegen(hero.skills);
-        if (mysticismRegen > 0) {
+        const dailyRegen = getMysticismRegen(skills) + getWeekEventManaRegen(weekEvent);
+        if (dailyRegen > 0) {
           const currentMana = Math.max(0, Number((hero as unknown as { mana?: number }).mana ?? maxMana));
-          heroUpdate.mana = Math.min(maxMana, currentMana + mysticismRegen);
+          heroUpdate.mana = Math.min(maxMana, currentMana + dailyRegen);
         }
       }
       const { error: heroResetError } = await supabase.from("heroes").update(heroUpdate).eq("id", hero.id);
@@ -274,7 +309,7 @@ export async function completePlayerTurn(
       }
 
       // First Aid skill : régénération d'armée chaque jour
-      const firstAidLvl = ((hero.skills?.first_aid ?? null) as string | null);
+      const firstAidLvl = skills.first_aid;
       const firstAidPct = firstAidLvl === "expert" ? 15 : firstAidLvl === "advanced" ? 10 : firstAidLvl === "basic" ? 5 : 0;
       if (firstAidPct > 0) {
         for (const army of hero.armies ?? []) {
@@ -300,7 +335,8 @@ export async function completePlayerTurn(
         const townFaction = ((town.townType ?? player.faction ?? Faction.CASTLE) as Faction);
         const growth = getTownWeeklyGrowth(townFaction, buildings);
         for (const [unitType, amount] of Object.entries(growth)) {
-          recruits[unitType] = (recruits[unitType] ?? 0) + (amount ?? 0);
+          const grown = applyWeekEventToGrowth(weekEvent, unitType, amount ?? 0);
+          recruits[unitType] = (recruits[unitType] ?? 0) + Math.round(grown * getAiGrowthMultiplier(player));
         }
         for (const building of buildings) {
           const rule = getFactionBuildingRule(townFaction, building);
@@ -388,7 +424,31 @@ export async function completePlayerTurn(
     gameUpdate.map_data = mapData;
   }
   await supabase.from("games").update(gameUpdate).eq("id", gameId);
+
+  if (shouldApplyWeeklyGrowth && weekEvent !== "calm") {
+    await recordGameAction(supabase, {
+      gameId,
+      actorKind: "system",
+      turnNumber: nextTurnNumber,
+      actionType: "WEEK_EVENT",
+      category: "turn",
+      summary: WEEK_EVENT_SUMMARY[weekEvent],
+      details: { event: weekEvent },
+    });
+  }
 }
+
+// Journal lines (French like every stored summary); the HUD has its own translated text.
+const WEEK_EVENT_SUMMARY: Record<Exclude<WeekEventId, "calm">, string> = {
+  abundance: "Semaine d'abondance : +50 % de créatures dans les villes.",
+  plague: "Semaine de la peste : 25 % de créatures en moins dans les villes.",
+  militia: "Semaine de la milice : deux fois plus de créatures de rang 1 à 3 dans les villes.",
+  legends: "Semaine des légendes : +50 % de créatures de rang 5 et plus dans les villes.",
+  gold: "Semaine de l'or : +25 % de revenus en or.",
+  miners: "Semaine des mineurs : +1 ressource par jour et par mine, hors or.",
+  winds: "Semaine des vents favorables : +20 % de mouvement.",
+  arcana: "Semaine des arcanes : +3 points de mana par jour.",
+};
 
 export async function cancelPlayerTurnCompletion(
   supabase: SupabaseAdmin,
@@ -453,6 +513,20 @@ function grownCount(count: number, factor: number): number {
   return Math.max(1, Math.round((count ?? 0) * factor));
 }
 
+type GuardStackRow = { id: string; count: number; health: number; max_health: number };
+
+/** Keeps the whole row, so that every stack can be written back in one request. */
+function growGuardStack(stack: GuardStackRow, factor: number): GuardStackRow {
+  const count = grownCount(stack.count, factor);
+  return { ...stack, count, health: count * (stack.max_health ?? 0) };
+}
+
+function groupIdsByValue(values: Map<string, number>): Map<number, string[]> {
+  const groups = new Map<number, string[]>();
+  for (const [id, value] of values) groups.set(value, [...(groups.get(value) ?? []), id]);
+  return groups;
+}
+
 /**
  * Grows every undefeated neutral guard by `factor`, harmonising the three storage shapes
  * so the displayed threat badge and the actual fight always agree:
@@ -479,20 +553,12 @@ async function applyWeeklyNeutralGrowth(
   // 1. Wandering / zone / pocket monster armies still alive.
   const { data: armies } = await supabase
     .from("neutral_armies")
-    .select("id, neutral_army_stacks(id, count, max_health)")
+    .select("id, neutral_army_stacks(*)")
     .eq("game_id", gameId)
     .eq("status", "ACTIVE");
-  for (const army of (armies ?? []) as Array<{ neutral_army_stacks?: Array<{ id: string; count: number; max_health: number }> }>) {
-    for (const stack of army.neutral_army_stacks ?? []) {
-      const count = grownCount(stack.count, factor);
-      writes.push(
-        supabase
-          .from("neutral_army_stacks")
-          .update({ count, health: count * (stack.max_health ?? 0) })
-          .eq("id", stack.id),
-      );
-    }
-  }
+  const grownArmyStacks = ((armies ?? []) as Array<{ neutral_army_stacks?: GuardStackRow[] }>)
+    .flatMap((army) => (army.neutral_army_stacks ?? []).map((stack) => growGuardStack(stack, factor)));
+  if (grownArmyStacks.length > 0) writes.push(supabase.from("neutral_army_stacks").upsert(grownArmyStacks));
 
   // 2. Guarded resource buildings (mines) still in neutral hands. resource_buildings holds
   //    the value the server fights with; we capture each new value to mirror into mapData
@@ -507,35 +573,25 @@ async function applyWeeklyNeutralGrowth(
   for (const building of (buildings ?? []) as Array<{ id: string; guardian_power: number }>) {
     const next = Math.max(1, Math.round((building.guardian_power ?? 0) * factor));
     nextBuildingPower.set(building.id, next);
-    writes.push(
-      supabase.from("resource_buildings").update({ guardian_power: next }).eq("id", building.id),
-    );
+  }
+  for (const [power, ids] of groupIdsByValue(nextBuildingPower)) {
+    writes.push(supabase.from("resource_buildings").update({ guardian_power: power }).in("id", ids));
   }
 
   // 3. Gate guards: scale both the guardian_power budget and any persisted gate_stacks.
   const { data: gates } = await supabase
     .from("gates")
-    .select("id, guardian_power, gate_stacks(id, count, max_health)")
+    .select("id, guardian_power, gate_stacks(*)")
     .eq("game_id", gameId)
     .is("game_player_id", null)
     .gt("guardian_power", 0);
-  for (const gate of (gates ?? []) as Array<{ id: string; guardian_power: number; gate_stacks?: Array<{ id: string; count: number; max_health: number }> }>) {
-    writes.push(
-      supabase
-        .from("gates")
-        .update({ guardian_power: Math.round((gate.guardian_power ?? 0) * factor) })
-        .eq("id", gate.id),
-    );
-    for (const stack of gate.gate_stacks ?? []) {
-      const count = grownCount(stack.count, factor);
-      writes.push(
-        supabase
-          .from("gate_stacks")
-          .update({ count, health: count * (stack.max_health ?? 0) })
-          .eq("id", stack.id),
-      );
-    }
+  const neutralGates = (gates ?? []) as Array<{ id: string; guardian_power: number; gate_stacks?: GuardStackRow[] }>;
+  const nextGatePower = new Map(neutralGates.map((gate) => [gate.id, Math.round((gate.guardian_power ?? 0) * factor)]));
+  for (const [power, ids] of groupIdsByValue(nextGatePower)) {
+    writes.push(supabase.from("gates").update({ guardian_power: power }).in("id", ids));
   }
+  const grownGateStacks = neutralGates.flatMap((gate) => (gate.gate_stacks ?? []).map((stack) => growGuardStack(stack, factor)));
+  if (grownGateStacks.length > 0) writes.push(supabase.from("gate_stacks").upsert(grownGateStacks));
 
   // 4. Neutral town garrisons (stored as a camelCase UnitStack[] jsonb blob).
   const { data: towns } = await supabase

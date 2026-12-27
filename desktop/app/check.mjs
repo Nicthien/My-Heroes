@@ -76,25 +76,69 @@ await (await guide).close();
 step("images, isolation, external links and guide window");
 
 // Joining a friend opens a second window; this PC plays both parts.
-await page.getByRole("button", { name: "Entre amis" }).click();
+await page.getByRole("button", { name: "Options" }).click();
 await page.getByRole("button", { name: "Ouvrir mon jeu" }).click();
 const invitation = await page.getByTestId("friends-link-local").first().inputValue();
+await page.getByRole("button", { name: "Annuler" }).click();
+await page.getByRole("button", { name: "Rejoindre un ami" }).click();
 await page.getByLabel("Lien d'invitation").fill(invitation);
 const friendWindow = app.waitForEvent("window");
-await page.getByRole("button", { name: "Rejoindre" }).click();
+await page.getByRole("button", { name: "Rejoindre", exact: true }).click();
 const friend = await friendWindow;
 await friend.getByLabel("Pseudo").fill("Léa");
-await friend.getByLabel("Code personnel").fill("secret1");
+await friend.getByLabel("Code personnel").fill("1234");
 await friend.getByRole("button", { name: "Entrer" }).click();
 await dashboard(friend);
 await friend.evaluate((url) => { window.location.href = url; }, page.url());
 await friend.waitForTimeout(500);
 assert.equal(new URL(friend.url()).origin, new URL(invitation).origin, "a friend's game must stay in its own window");
 await friend.close();
+await page.getByRole("button", { name: "Fermer", exact: true }).click();
+await page.getByRole("button", { name: "Options" }).click();
 await page.getByRole("button", { name: "Fermer aux amis" }).click();
 await page.getByRole("button", { name: "Ouvrir mon jeu" }).waitFor();
-await page.getByRole("button", { name: "Fermer", exact: true }).click();
+await page.getByRole("button", { name: "Annuler" }).click();
 step("friend's game in its own window");
+
+// The waiting room shows the same link, and a friend who follows it finds the game.
+/** Goes through the real screens, on the smallest map. */
+const newGame = async (mode) => {
+  await page.getByRole("button", { name: "Nouvelle partie" }).click();
+  await page.getByTestId(`game-mode-${mode}`).click();
+  await page.getByRole("button", { name: "Suivant", exact: true }).click();
+  await page.getByRole("button", { name: /^S\s*36/i }).click();
+  await page.getByTestId("create-game-submit").click();
+  await page.waitForURL("**/game/*", { timeout: 60_000 });
+  return new URL(page.url()).pathname.split("/").pop();
+};
+const lobby = await newGame("multi");
+await page.getByTestId("friends-link-local").first().waitFor({ timeout: 30_000 });
+assert.equal(await page.getByTestId("friends-link-local").first().inputValue(), invitation, "the waiting room must give the same link");
+await page.screenshot({ path: join(shots, "8-appli-salle-attente.png") });
+const guestWindow = app.waitForEvent("window");
+await page.evaluate((url) => { window.open(url, "_blank", "noopener,noreferrer"); }, invitation);
+const guest = await guestWindow;
+// Léa came before: this device is recognised, no form this time.
+await dashboard(guest);
+const joined = await guest.evaluate(async (game) => {
+  const open = await (await fetch("/api/games/open")).json();
+  const response = await fetch(`/api/games/${game}/join`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ faction: "castle" }) });
+  return { listed: JSON.stringify(open).includes(game), status: response.status };
+}, lobby);
+assert.ok(joined.listed && joined.status < 300, `the friend must find and join the game: ${JSON.stringify(joined)}`);
+await page.getByTestId("pending-lobby-panel").getByText("Léa").waitFor({ timeout: 20_000 });
+await page.getByTestId("lobby-invite").waitFor({ state: "detached" });
+await guest.close();
+await page.evaluate(() => { window.location.href = "/dashboard"; });
+await dashboard(page);
+step("friend invited from the waiting room");
+
+const solo = await newGame("solo");
+await page.getByTestId("end-turn").waitFor({ timeout: 60_000 });
+assert.equal(await page.evaluate(async (game) => (await (await fetch(`/api/games/${game}`)).json()).status, solo), "ACTIVE", "a solo game starts by itself");
+await page.evaluate(() => { window.location.href = "/dashboard"; });
+await dashboard(page);
+step("solo game started without a waiting room");
 
 await page.getByRole("button", { name: "Nouvelle partie" }).click();
 await page.screenshot({ path: join(shots, "8-appli-nouvelle-partie.png") });

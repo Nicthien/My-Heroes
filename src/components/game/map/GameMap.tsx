@@ -6,6 +6,7 @@ import { MapRenderer, type RenderPerformanceNotice } from "@/lib/rendering/mapRe
 import { AdventureBuildingType, GameState, Position, TerrainType, UnitStack, UnitType } from "@/lib/game/types";
 import { SURFACE_LEVEL, UNDERGROUND_LEVEL, normalizeExploredTileKey, normalizeMapLevel, withActiveMapLayer } from "@/lib/game/map-levels";
 import { getAdventureBuildingLabel } from "@/lib/game/adventure-buildings";
+import { describeQuestGoal, describeQuestHandover, describeQuestReward, type Quest } from "@/lib/game/quests";
 import { getActiveCombatHeroIds, getCombatHeroIds } from "@/lib/game/combat/active-heroes";
 import { RESOURCE_BUILDING_RULES, formatResourceProduction } from "@/lib/game/economy";
 import { UNIT_RULES } from "@/lib/game/economy";
@@ -70,7 +71,7 @@ type PendingMove = {
   finalDestination?: Position;
 };
 
-type AdventureChoiceValue = "attack" | "defense" | "spellPower" | "knowledge" | "gold" | "experience";
+type AdventureChoiceValue = "attack" | "defense" | "spellPower" | "knowledge" | "gold" | "experience" | "quest";
 
 type AdventureChoice = {
   value: AdventureChoiceValue;
@@ -92,7 +93,7 @@ type PendingWarMachineFactory = {
 
 type MoveInteraction =
   | { type: "COLLECT"; resource: string; amount?: number; gold?: number; destination?: Position }
-  | { type: "ADVENTURE_BUILDING"; buildingType: string; reward?: { gold?: number; resources?: Record<string, number> }; recruited?: { unitType: UnitType; count: number }; message?: string; destination?: Position; choices?: AdventureChoice[]; buildingId?: string; alreadyVisited?: boolean; shop?: "war_machine_factory" }
+  | { type: "ADVENTURE_BUILDING"; buildingType: string; reward?: { gold?: number; resources?: Record<string, number> }; recruited?: { unitType: UnitType; count: number }; message?: string; destination?: Position; choices?: AdventureChoice[]; buildingId?: string; alreadyVisited?: boolean; shop?: "war_machine_factory"; quest?: Quest; questStatus?: "new" | "active" | "confirm" | "done" }
   | { type: "TELEPORT"; buildingType: "stargate" | "subterranean_gate"; from: Position; to: Position; message?: string; destination?: Position }
   | { type: "COMBAT"; targetId: string; targetType: "hero" | "monster" | "building" | "town" | "gate" | "creature_bank" | "artifact"; destination?: Position; targetPosition?: Position }
   | { type: "ARTIFACT"; artifactId: string; label: string; destination?: Position }
@@ -416,7 +417,7 @@ export default function GameMapComponent() {
         for (const key of computeExtraTownVisionTiles(renderMap, currentLayerPlayer.towns.map((t) => ({ position: t.position, townType: (t as { townType?: string }).townType, buildings: t.buildings })), 9)) {
           visibleTiles.add(key);
         }
-        for (const key of computeExtraHeroScoutingTiles(renderMap, currentLayerPlayer.heroes.map((h) => ({ position: h.position, skills: h.skills })), 5)) {
+        for (const key of computeExtraHeroScoutingTiles(renderMap, currentLayerPlayer.heroes.map((h) => ({ position: h.position, specialty: h.specialty, skills: h.skills })), 5)) {
           visibleTiles.add(key);
         }
         const enemyTowns = gameState.players
@@ -871,6 +872,25 @@ export default function GameMapComponent() {
       // "La quête du Graal" window so the player sees the freshly revealed clue.
       if (interaction.buildingType === AdventureBuildingType.OBELISK) {
         useGameStore.getState().setGrailPuzzleOpen(true);
+      }
+      if (interaction.quest) {
+        const { quest, questStatus } = interaction;
+        const reward = describeQuestReward(quest.reward, localeRef.current);
+        if (questStatus === "confirm" && interaction.choices?.length) {
+          const hero = useGameStore.getState().gameState?.players.flatMap((player) => player.heroes).find((item) => item.id === heroId);
+          setPendingAdventureChoice({
+            heroId,
+            buildingId: quest.buildingId,
+            buildingType: interaction.buildingType,
+            message: `${describeQuestGoal(quest.goal, localeRef.current)} ${tRef.current("quest.reward", { reward })}`,
+            choices: [{ value: "quest", label: describeQuestHandover(quest, hero?.artifacts, localeRef.current) }],
+          });
+        } else if (questStatus === "done") {
+          setCombatMessage(tRef.current("quest.completed", { reward }));
+        } else {
+          useGameStore.getState().setQuestLogOpen(true);
+        }
+        return true;
       }
       if (interaction.shop === "war_machine_factory" && interaction.buildingId) {
         setPendingWarMachineFactory({ heroId, buildingId: interaction.buildingId });

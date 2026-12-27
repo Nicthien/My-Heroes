@@ -63,7 +63,7 @@ export function JoinGameWizard({
         <CornerOrnaments />
         <ParchmentBackground />
         <h2 className={`mb-4 text-xl font-black uppercase tracking-[0.2em] ${goldText}`}>
-          {t("join.title")} <span className="text-sm font-bold text-amber-200/60">— {t("wizard.step", { step })}</span>
+          {t("join.title")} <span className="text-sm font-bold text-amber-200/60">— {t("wizard.step", { step, total: 2 })}</span>
         </h2>
 
         {step === 1 && (

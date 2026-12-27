@@ -7,6 +7,8 @@ import {
   goldText,
   ornateFramePolished,
 } from "@/components/game/hud/theme";
+import { AI_DIFFICULTIES } from "@/lib/game/ai/difficulty";
+import type { AiDifficulty } from "@/lib/game/ai/types";
 import { RmgTuning } from "@/lib/game/engine/rmg-tuning";
 import { GameMap, type MapLevelId, type VictoryConditionType } from "@/lib/game/types";
 import {
@@ -17,6 +19,7 @@ import {
 import { SURFACE_LEVEL, UNDERGROUND_LEVEL } from "@/lib/game/map-levels";
 import { MAP_SIZES, TURN_TIMER_UNITS, type MapSizeKey, type PreviewStats, type TurnTimerUnit, randomSeedValue } from "./dashboardConstants";
 import { FactionSelect } from "./FactionSelect";
+import { GameModeSelect, type GameMode } from "./GameModeSelect";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { victoryConditionLabel, victoryConditionDescription } from "@/lib/game/victory";
 import type { TranslationKey } from "@/lib/i18n/translate";
@@ -38,6 +41,9 @@ const RMG_TUNING_CONTROLS: { key: keyof RmgTuning; labelKey: TranslationKey; min
 export interface CreateGameWizardProps {
   step: 1 | 2;
   onStepChange: (step: 1 | 2) => void;
+  /** Null until the player has chosen; admins only make games for others. */
+  mode: GameMode | null;
+  onModeChange: (mode: GameMode | null) => void;
   isAdmin: boolean;
   userName?: string | null;
 
@@ -62,6 +68,8 @@ export interface CreateGameWizardProps {
   setGoldTarget: (value: number) => void;
   turnLimit: number;
   setTurnLimit: (value: number) => void;
+  aiDifficulty: AiDifficulty;
+  setAiDifficulty: (value: AiDifficulty) => void;
   turnTimerEnabled: boolean;
   setTurnTimerEnabled: (value: boolean) => void;
   turnTimerValue: number;
@@ -101,6 +109,8 @@ export function CreateGameWizard(props: CreateGameWizardProps) {
   const {
     step,
     onStepChange,
+    mode,
+    onModeChange,
     isAdmin,
     userName,
     gameName,
@@ -124,6 +134,8 @@ export function CreateGameWizard(props: CreateGameWizardProps) {
     setGoldTarget,
     turnLimit,
     setTurnLimit,
+    aiDifficulty,
+    setAiDifficulty,
     turnTimerEnabled,
     setTurnTimerEnabled,
     turnTimerValue,
@@ -158,7 +170,8 @@ export function CreateGameWizard(props: CreateGameWizardProps) {
     setShowRmgPreview(false);
   };
 
-  // Faction is always the first step; admins skip it and configure the map directly.
+  // Mode, then faction, then the map; admins configure the map directly.
+  const showModeStep = !isAdmin && mode === null;
   const showFactionStep = !isAdmin && step === 1;
 
   return (
@@ -173,16 +186,28 @@ export function CreateGameWizard(props: CreateGameWizardProps) {
         <CornerOrnaments />
         <ParchmentBackground />
         <h2 className={`mb-4 text-xl font-black uppercase tracking-[0.2em] ${goldText}`}>
-          {t("create.title")} {!isAdmin && <span className="text-sm font-bold text-amber-200/60">— {t("wizard.step", { step })}</span>}
+          {t("create.title")} {!isAdmin && <span className="text-sm font-bold text-amber-200/60">— {t("wizard.step", { step: showModeStep ? 1 : step + 1, total: 3 })}</span>}
         </h2>
 
-        {showFactionStep ? (
+        {showModeStep ? (
+          <>
+            <GameModeSelect onSelect={onModeChange} />
+            <div className="flex justify-end pt-4">
+              <button onClick={close} className={SECONDARY_BUTTON}>
+                {t("common.cancel")}
+              </button>
+            </div>
+          </>
+        ) : showFactionStep ? (
           <>
             <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-amber-200/80">{t("join.chooseFaction")}</label>
             <div className="mb-4">
               <FactionSelect selectedFaction={selectedFaction} onSelect={setSelectedFaction} />
             </div>
             <div className="mt-auto flex flex-wrap items-center justify-end gap-3 pt-4">
+              <button onClick={() => onModeChange(null)} className={`mr-auto ${SECONDARY_BUTTON}`}>
+                {t("common.previous")}
+              </button>
               <button onClick={close} className={SECONDARY_BUTTON}>
                 {t("common.cancel")}
               </button>
@@ -209,7 +234,7 @@ export function CreateGameWizard(props: CreateGameWizardProps) {
                     />
                   </div>
                   <div>
-                    <label htmlFor="max-players" className="mb-1 block text-xs font-bold uppercase tracking-wider text-amber-200/80">{t("create.maxPlayers")}</label>
+                    <label htmlFor="max-players" className="mb-1 block text-xs font-bold uppercase tracking-wider text-amber-200/80">{t(mode === "solo" ? "create.opponents" : "create.maxPlayers")}</label>
                     <select
                       id="max-players"
                       value={maxPlayers}
@@ -217,7 +242,7 @@ export function CreateGameWizard(props: CreateGameWizardProps) {
                       className="w-full rounded-md border border-amber-700/50 bg-stone-950/70 p-2 text-amber-100 focus:border-amber-400 focus:outline-none"
                     >
                       {[2, 3, 4, 5, 6].map((n) => (
-                        <option key={n} value={n}>{t("create.playersOption", { n })}</option>
+                        <option key={n} value={n}>{mode === "solo" ? n - 1 : t("create.playersOption", { n })}</option>
                       ))}
                     </select>
                   </div>
@@ -299,6 +324,34 @@ export function CreateGameWizard(props: CreateGameWizardProps) {
                   />
                   <span>{t("create.generateUnderground")}</span>
                 </label>
+
+                <div className="rounded-lg border border-amber-700/40 bg-stone-950/60 p-3">
+                  <div id="ai-difficulty-label" className="mb-1.5 text-xs font-bold uppercase tracking-wider text-amber-200/80">
+                    {t("create.aiDifficulty")}
+                  </div>
+                  <div role="radiogroup" aria-labelledby="ai-difficulty-label" className="grid grid-cols-3 gap-2">
+                    {AI_DIFFICULTIES.map((level) => (
+                      <button
+                        key={level}
+                        type="button"
+                        role="radio"
+                        aria-checked={aiDifficulty === level}
+                        onClick={() => setAiDifficulty(level)}
+                        data-testid={`ai-difficulty-${level}`}
+                        className={`rounded-md border px-2 py-2 text-sm font-bold transition ${
+                          aiDifficulty === level
+                            ? "border-amber-300 bg-amber-900/70 text-amber-50"
+                            : "border-amber-700/40 bg-black/40 text-amber-200/70 hover:border-amber-500/60"
+                        }`}
+                      >
+                        {t(`create.aiDifficulty.${level}`)}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-snug text-amber-200/55">
+                    {t(`create.aiDifficulty.${aiDifficulty}Hint`)}
+                  </p>
+                </div>
 
                 <div className="rounded-lg border border-amber-700/40 bg-stone-950/60 p-3">
                   <label className="flex items-center gap-3 text-sm font-bold text-amber-100">
@@ -504,7 +557,7 @@ export function CreateGameWizard(props: CreateGameWizardProps) {
                   {t("common.cancel")}
                 </button>
                 <button onClick={onCreate} disabled={creating} data-testid="create-game-submit" className={PRIMARY_BUTTON}>
-                  {creating ? t("create.creating") : isAdmin ? t("create.create") : t("create.start")}
+                  {creating ? t("create.creating") : isAdmin || mode === "multi" ? t("create.create") : t("create.start")}
                 </button>
               </div>
             </div>
@@ -512,7 +565,7 @@ export function CreateGameWizard(props: CreateGameWizardProps) {
         )}
       </div>
 
-      {showRmgPreview && step === 1 && (
+      {showRmgPreview && !showModeStep && !showFactionStep && (
         <div
           className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm"
           onClick={(event) => {

@@ -69,8 +69,8 @@ import { runAdventureBuildingVisit } from "./adventureBuildingVisit";
 import { handleMoveHeroAction, MAX_TOWN_HEROES } from "./moveHeroActions";
 import { getAdventureWeekKey, getLatestMapState } from "./actionHelpers";
 import type {
+  AdventureBuildingChoice,
   CaptureTownRow,
-  HeroStatKey,
   MinimalArmy,
   MinimalBoat,
   MinimalBuilding,
@@ -390,6 +390,7 @@ export async function POST(
       gamePlayer,
       action,
       helpers: {
+        canHeroesMeet: canTransferArtifactsBetweenHeroes,
         logPlayerAction,
         updatePlayerResources,
       },
@@ -758,9 +759,9 @@ async function getResourceBuilding(
     : null;
 }
 
-function normalizeHeroStatChoice(value: unknown): HeroStatKey | "gold" | "experience" | undefined {
+function normalizeHeroStatChoice(value: unknown): AdventureBuildingChoice["value"] | undefined {
   return value === "attack" || value === "defense" || value === "spellPower" || value === "knowledge"
-    || value === "gold" || value === "experience"
+    || value === "gold" || value === "experience" || value === "quest"
     ? value
     : undefined;
 }
@@ -1051,8 +1052,8 @@ async function applyOwnTownVisitBonuses({
         if (bonus.luck) luck += bonus.luck;
         if (bonus.fullMana || bonus.doubleMana) {
           const effective = getEffectiveHeroStatsFromValues(hero);
-          const maxMana = getHeroMana({ mana: null, knowledge: effective.knowledge, skills: hero.skills });
-          const currentMana = getHeroMana({ mana: hero.mana ?? null, knowledge: effective.knowledge, skills: hero.skills });
+          const maxMana = getHeroMana({ mana: null, knowledge: effective.knowledge, skills: hero.skills, specialty: hero.specialty });
+          const currentMana = getHeroMana({ mana: hero.mana ?? null, knowledge: effective.knowledge, skills: hero.skills, specialty: hero.specialty });
           mana = bonus.doubleMana ? Math.min(maxMana * 2, currentMana * 2) : maxMana;
           manaTouched = true;
         }

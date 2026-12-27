@@ -1,4 +1,5 @@
 import { CLASS_STARTING_STATS, getHeroTemplate, HERO_RECRUIT_COST_GOLD, MAX_HEROES_PER_PLAYER, startingArmyForFaction, type TavernOffer } from "@/lib/game/heroes";
+import { getSpecialtyWarMachines } from "@/lib/game/specialties";
 import { UNIT_RULES } from "@/lib/game/economy";
 import { BuildingType, type HeroClass } from "@/lib/game/types";
 import { getDailyAdventureMovement } from "@/lib/game/engine";
@@ -60,6 +61,7 @@ export async function maybeRecruitHero(supabase: SupabaseAdmin, context: AiConte
       mana: stats.knowledge * 10,
       has_spell_book: true,
       known_spells: null,
+      war_machines: getSpecialtyWarMachines(template.specialty) ?? {},
       artifacts: { inventory: [], equipment: {} },
       x: town.x,
       y: town.y,

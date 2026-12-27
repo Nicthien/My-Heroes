@@ -34,7 +34,7 @@ const BUILDING_DESC_EN: Record<string, string> = {
   "Accorde +1 Savoir au héros.": "Grants the hero +1 Knowledge.",
   "Accorde +2 aux quatre caractéristiques principales aux héros de niveau 10 ou plus.": "Grants +2 to all four primary stats to heroes of level 10 or higher.",
   "Accorde 1000 XP au héros.": "Grants the hero 1000 XP.",
-  "Accorde 1000 XP et restaure un peu de mana.": "Grants 1000 XP and restores some mana.",
+  "Confie une quête et récompense celui qui l'accomplit.": "Hands out a quest and rewards whoever completes it.",
   "Accorde 2000 XP contre 2000 Or.": "Grants 2000 XP for 2000 Gold.",
   "Accorde un bonus de mouvement au héros pour la semaine.": "Grants the hero a movement bonus for the week.",
   "Affaiblit les assaillants pendant un siège.": "Weakens attackers during a siege.",

@@ -479,7 +479,11 @@ const EN_GUIDE_TEXT: Record<string, string> = {
   "Quand vous capturez une ville d’une autre faction, vous pouvez la rallier à la vôtre contre de l’or (≈ 5000) : ses habitats produiront alors vos créatures.": "When you capture a town from another faction, you can rally it to yours for gold (about 5000): its dwellings will then produce your creatures.",
   "Convertir ou conserver ?": "Convert or keep?",
   "Conserver une ville étrangère donne accès à ses créatures d’origine ; la convertir unifie votre armée (meilleur moral) et simplifie la logistique. À vous de juger selon votre stratégie.": "Keeping a foreign town gives access to its original creatures; converting it unifies your army (better morale) and simplifies logistics. Judge based on your strategy.",
-  "Certains artefacts forment des ensembles : portés tous ensemble par un même héros, ils débloquent des effets renforcés. Voici les ensembles existants.": "Some artifacts form sets: when worn together by the same hero, they unlock enhanced effects. These are the existing sets.",
+  "Certains artefacts forment des ensembles : dès deux pièces portées par un même héros, ils donnent un bonus, qui grandit avec le nombre de pièces. Les bonus s’additionnent.": "Some artifacts form sets: as soon as one hero wears two pieces, they grant a bonus that grows with the number of pieces. Bonuses add up.",
+  "Parure du Damné": "Regalia of the Damned",
+  "Héritage du Drake": "Legacy of the Drake",
+  "Furie du Colosse": "Fury of the Colossus",
+  "Concorde Céleste": "Celestial Concord",
   "pièces": "pieces",
 
   "Les termes clés du jeu, expliqués simplement.": "Key game terms, explained simply.",

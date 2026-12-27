@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { normalizeDifficulty } from "@/lib/game/ai/difficulty";
+import { getGameCampaignMission } from "@/lib/game/campaign";
 import { requireCurrentUser } from "@/lib/auth";
 import { finalizeStartingRareMines, repairStartingEconomy } from "@/lib/game/engine";
 import { runAiTurnsUntilHuman } from "@/lib/game/ai/simple-ai";
@@ -41,10 +43,14 @@ export async function POST(
   const mapData = game.mapData as GameMap;
   const victory = normalizeVictoryCondition((game.gameConfig as Record<string, unknown> | null)?.victory);
 
+  const mission = getGameCampaignMission(game.gameConfig);
+  const aiDifficulty = normalizeDifficulty((game.gameConfig as Record<string, unknown> | null)?.aiDifficulty);
+
   for (let turnOrder = 0; turnOrder < maxPlayers; turnOrder++) {
     if (existingTurnOrders.has(turnOrder)) continue;
-    const aiName = pickAiName(turnOrder);
-    const faction = pickAiFaction(turnOrder);
+    const enemy = mission?.enemies[turnOrder - 1];
+    const aiName = enemy?.name ?? pickAiName(turnOrder);
+    const faction = enemy?.faction ?? pickAiFaction(turnOrder);
     try {
       await createGamePlayerSetup({
         supabase,
@@ -53,7 +59,7 @@ export async function POST(
         turnOrder,
         isAi: true,
         aiName,
-        aiDifficulty: "simple",
+        aiDifficulty,
         faction,
         color: PLAYER_COLORS[turnOrder] || "#ffffff",
         victoryType: victory.type,

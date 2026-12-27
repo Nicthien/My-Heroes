@@ -231,10 +231,10 @@ export function getAttackDefenseMultiplier(
   attackerStats: CombatSideStats,
   defenderStats: CombatSideStats
 ) {
-  const attackValue = getUnitRule(attacker.unitType).attack + attackerStats.attack + getEffectiveAttackBonus(attacker);
+  const attackValue = getUnitRule(attacker.unitType).attack + attackerStats.attack + getEffectiveAttackBonus(attacker) + (attacker.specialtyBonus ?? 0);
   const baseDefenseValue = Math.max(
     0,
-    getUnitRule(defender.unitType).defense + defenderStats.defense + getEffectiveDefenseBonus(defender) - Math.max(0, defender.defensePenalty ?? 0)
+    getUnitRule(defender.unitType).defense + defenderStats.defense + getEffectiveDefenseBonus(defender) + (defender.specialtyBonus ?? 0) - Math.max(0, defender.defensePenalty ?? 0)
   );
   const defenseValue = defender.defended ? Math.ceil(baseDefenseValue * 1.2) : baseDefenseValue;
   const diff = attackValue - defenseValue;

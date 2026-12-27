@@ -386,6 +386,76 @@ export function playBattleStart(volume?: number) {
   });
 }
 
+/** Marching steps along a combat move, or slow wing beats for a flying stack. */
+export function playCombatMove(flying: boolean, durationMs: number, volume?: number) {
+  withEffectBus(volume, 0.5, 0.08, durationMs + 600, (context, bus, now) => {
+    const beat = flying ? 0.34 : 0.21;
+    const beats = Math.max(1, Math.floor(durationMs / 1000 / beat));
+    for (let index = 0; index < beats; index += 1) {
+      const start = now + index * beat;
+      const pan = index % 2 === 0 ? -0.12 : 0.12;
+      if (flying) {
+        scheduleNoise(context, bus, { start, duration: 0.26, gain: 0.16, type: "bandpass", filterHz: 420, q: 0.9, pan });
+      } else {
+        scheduleNoise(context, bus, { start, duration: 0.09, gain: 0.2, type: "lowpass", filterHz: 320, pan });
+        scheduleNoise(context, bus, { start: start + 0.02, duration: 0.05, gain: 0.03, type: "bandpass", filterHz: 2600, q: 2, pan });
+      }
+    }
+  });
+}
+
+/** Blade cutting through the air, right before the impact. */
+export function playMeleeSwing(volume?: number) {
+  withEffectBus(volume, 0.6, 0.12, 900, (context, bus, now) => {
+    scheduleNoise(context, bus, { start: now, duration: 0.16, gain: 0.2, type: "bandpass", filterHz: 1500, q: 1.6, pan: -0.15 });
+    scheduleNoise(context, bus, { start: now + 0.05, duration: 0.18, gain: 0.16, type: "bandpass", filterHz: 2700, q: 1.8, pan: 0.15 });
+    scheduleClink(context, bus, { start: now + 0.17, baseFreq: 1046, gain: 0.1, pan: 0.1 });
+  });
+}
+
+/** Bowstring release and the hiss of the projectile. */
+export function playRangedShot(volume?: number) {
+  withEffectBus(volume, 0.6, 0.1, 900, (context, bus, now) => {
+    scheduleTone(context, bus, { type: "triangle", midi: 50, start: now, duration: 0.14, gain: 0.26, attack: 0.002, pan: -0.2, filterHz: 1800 });
+    scheduleTone(context, bus, { type: "sawtooth", midi: 62, start: now, duration: 0.07, gain: 0.08, attack: 0.002, pan: -0.2, filterHz: 2400 });
+    scheduleNoise(context, bus, { start: now + 0.03, duration: 0.3, gain: 0.14, type: "bandpass", filterHz: 3200, q: 2.4, pan: 0.2 });
+  });
+}
+
+/** Heavy fall of a stack that has just been wiped out. */
+export function playStackDefeated(volume?: number) {
+  withEffectBus(volume, 0.62, 0.26, 1500, (context, bus, now) => {
+    [45, 41, 36].forEach((midi, index) => {
+      scheduleTone(context, bus, { type: "sawtooth", midi, start: now + index * 0.09, duration: 0.42, gain: 0.12, attack: 0.02, filterHz: 620 });
+    });
+    scheduleTone(context, bus, { type: "sine", midi: 29, start: now + 0.26, duration: 0.45, gain: 0.3, attack: 0.004 });
+    scheduleNoise(context, bus, { start: now + 0.26, duration: 0.32, gain: 0.2, type: "lowpass", filterHz: 260 });
+  });
+}
+
+/** Rising shimmer of a combat spell. */
+export function playSpellCast(volume?: number) {
+  withEffectBus(volume, 0.58, 0.42, 1700, (context, bus, now) => {
+    [69, 76, 81, 88].forEach((midi, index) => {
+      scheduleTone(context, bus, { type: "sine", midi, start: now + index * 0.055, duration: 0.6, gain: 0.12, attack: 0.02, pan: Math.sin(index * 1.4) * 0.35 });
+      scheduleTone(context, bus, { type: "triangle", midi, start: now + index * 0.055, duration: 0.4, gain: 0.05, detune: 9, pan: -Math.sin(index * 1.4) * 0.35, filterHz: 5200 });
+    });
+    scheduleNoise(context, bus, { start: now, duration: 0.5, gain: 0.06, type: "bandpass", filterHz: 3600, q: 1.2 });
+  });
+}
+
+/** Boulder crashing into a wall, a tower or the gate. */
+export function playSiegeImpact(volume?: number) {
+  withEffectBus(volume, 0.68, 0.24, 1500, (context, bus, now) => {
+    scheduleTone(context, bus, { type: "sine", midi: 31, start: now, duration: 0.5, gain: 0.36, attack: 0.004 });
+    scheduleNoise(context, bus, { start: now, duration: 0.4, gain: 0.3, type: "lowpass", filterHz: 420 });
+    // Falling rubble.
+    for (let index = 0; index < 6; index += 1) {
+      scheduleNoise(context, bus, { start: now + 0.16 + index * 0.075, duration: 0.07, gain: 0.1 - index * 0.012, type: "bandpass", filterHz: 700 + (index % 3) * 260, q: 1.6, pan: Math.sin(index * 2.1) * 0.4 });
+    }
+  });
+}
+
 /** Triumphant major brass fanfare — combat or game victory. */
 export function playVictoryFanfare(volume?: number) {
   withEffectBus(volume, 0.6, 0.34, 2600, (context, bus, now) => {

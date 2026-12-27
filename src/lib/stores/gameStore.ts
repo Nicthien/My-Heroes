@@ -15,6 +15,8 @@ interface GameStore {
   // Drives the Grail puzzle ("La quête du Graal") window. Opened automatically
   // when a hero visits an Obelisk, or manually from the hero panel button.
   grailPuzzleOpen: boolean;
+  // Quest journal: opens by itself when a Seer's Hut hands out a new quest.
+  questLogOpen: boolean;
   pendingCombat: {
     attackerHeroId: string;
     targetId: string;
@@ -70,6 +72,7 @@ interface GameStore {
   setCameraPan: (dx: number, dy: number) => void;
   setCombatMessage: (message: string | null) => void;
   setGrailPuzzleOpen: (open: boolean) => void;
+  setQuestLogOpen: (open: boolean) => void;
   setPendingCombat: (combat: GameStore["pendingCombat"]) => void;
   setPendingJoinCombat: (combat: GameStore["pendingJoinCombat"]) => void;
   setPendingHeroMeet: (meet: GameStore["pendingHeroMeet"]) => void;
@@ -107,6 +110,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   selectedTownId: null,
   combatMessage: null,
   grailPuzzleOpen: false,
+  questLogOpen: false,
   pendingCombat: null,
   pendingJoinCombat: null,
   pendingHeroMeet: null,
@@ -167,6 +171,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   setCombatMessage: (message) => set({ combatMessage: message }),
   setGrailPuzzleOpen: (open) => set({ grailPuzzleOpen: open }),
+  setQuestLogOpen: (open) => set({ questLogOpen: open }),
   setPendingCombat: (combat) => set({ pendingCombat: combat }),
   setPendingJoinCombat: (combat) => set({ pendingJoinCombat: combat }),
   setPendingHeroMeet: (meet) => set({ pendingHeroMeet: meet }),
@@ -260,6 +265,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       selectedTownId: null,
       combatMessage: null,
       grailPuzzleOpen: false,
+      questLogOpen: false,
       pendingCombat: null,
       pendingJoinCombat: null,
       pendingHeroMeet: null,

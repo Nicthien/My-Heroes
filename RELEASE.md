@@ -1,7 +1,8 @@
 # Release (Docker)
 
-**My Heroes** is a web app (Next.js + Supabase), so there is no `.exe`. A
-"release" is the running server. Two pieces must be deployed together:
+Since v1.5.0, **My Heroes** also ships as a Windows installer, attached to the
+GitHub release: see [`desktop/README.md`](desktop/README.md). This page covers
+the web server (Next.js + Supabase). Two pieces must be deployed together:
 
 1. **The app** — the Next.js server, packaged as the `my-heroes` Docker image.
 2. **Supabase** — Postgres + Auth + Realtime, which the app depends on for
@@ -16,6 +17,15 @@ Supabase via one of the options below.
 > `src/lib/config/supabaseEnv.ts`; the public subset is injected to the browser
 > by `RuntimeConfigScript`). So one published image works for any deployment, and
 > no IP or key is ever compiled in. No build args are needed.
+
+---
+
+## v1.5.0 - 2026-12-27
+
+- First Windows release: attach `.desktop/package/My-Heroes-1.5.0-Setup.exe`
+  (`npm run desktop:build`) to the GitHub release. The installer is not signed.
+- Web server: one new migration, `20261227000100_campaign_progress.sql`.
+- Game changes: see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 

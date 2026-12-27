@@ -11,6 +11,7 @@ import { getUnitSpritePath } from "@/lib/rendering/phaser/assets";
 import { getTownBuildingSprite } from "@/lib/game/town-building-sprites";
 import { ADVENTURE_BUILDING_RULES } from "@/lib/game/adventure-buildings";
 import { ARTIFACTS, ARTIFACT_CLASSES, type ArtifactClass, type ArtifactStatsBonus } from "@/lib/game/artifacts";
+import { ARTIFACT_SETS } from "@/lib/game/artifact-sets";
 import { CREATURE_BANK_DEFINITIONS } from "@/lib/game/creature-banks";
 import { HERO_ROSTER, CLASS_STARTING_STATS } from "@/lib/game/heroes";
 import { SKILL_DEFINITIONS } from "@/lib/game/skills";
@@ -530,12 +531,7 @@ export const CREATURE_BANK_ROWS: CreatureBankRow[] = Object.values(CREATURE_BANK
 
 // --- Artifact combinations ---------------------------------------------------
 
-export const ARTIFACT_COMBO_LABEL: Record<string, string> = {
-  angelic_alliance: "Alliance angélique",
-  armor_of_the_damned: "Armure des damnés",
-  power_of_the_dragon_father: "Puissance du Père des dragons",
-  titans_thunder: "Foudre des Titans",
-};
+export const ARTIFACT_COMBO_LABEL: Record<string, string> = Object.fromEntries(ARTIFACT_SETS.map((set) => [set.id, set.name]));
 
 export interface ArtifactComboGroup {
   id: string;

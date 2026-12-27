@@ -229,7 +229,18 @@ function testInitiativeOrder() {
     unit({ id: "tie-attacker", unitType: UnitType.PIKEMAN, side: "attacker", q: 1, r: 2, speed: 5, position: 2 }),
     unit({ id: "tie-defender", unitType: UnitType.PIKEMAN, side: "defender", q: 8, r: 2, speed: 5, position: 1 }),
   ];
-  assert.deepEqual(buildTurnQueue(units, 1), ["fast-defender", "tie-attacker", "tie-defender", "slow-attacker"]);
+  const queue = buildTurnQueue(units, 1);
+  assert.equal(queue[0], "fast-defender");
+  assert.deepEqual(queue.slice(1, 3).sort(), ["tie-attacker", "tie-defender"]);
+  assert.equal(queue[3], "slow-attacker");
+  assert.deepEqual(buildTurnQueue([...units].reverse(), 1), queue, "the order must not depend on the list order");
+
+  // On a speed tie, each side must strike first about as often as the other.
+  let attackerFirst = 0;
+  for (let round = 1; round <= 1000; round += 1) {
+    if (buildTurnQueue(units, round)[1] === "tie-attacker") attackerFirst += 1;
+  }
+  assert.ok(attackerFirst > 440 && attackerFirst < 560, `attacker first in ${attackerFirst} rounds out of 1000`);
 }
 
 function testWaitAndDefendTiming() {

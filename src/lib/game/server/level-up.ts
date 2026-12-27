@@ -1,12 +1,15 @@
 import type { SupabaseAdmin } from "@/lib/supabase/game-db";
-import { computeHeroLevel, generateSkillChoices, type HeroSkills, type SkillId } from "@/lib/game/skills";
+import { computeHeroLevel, generateSkillChoices, getLearningPercent, type HeroSkills, type SkillId } from "@/lib/game/skills";
 import { rollPrimarySkillGain, type PrimaryStatKey } from "@/lib/game/heroes";
+import { withSpecialtySkills } from "@/lib/game/specialties";
 import { HeroClass } from "@/lib/game/types";
 
 export type PendingSkillChoice = { level: number; options: SkillId[]; primaryGain?: PrimaryStatKey };
 export type PendingSkillChoicesMap = Record<string, PendingSkillChoice[]>;
 
 type HeroLevelRow = {
+  experience?: number | null;
+  specialty?: string | null;
   level?: number | null;
   skills?: HeroSkills | null;
   hero_class?: string | null;
@@ -28,18 +31,18 @@ export async function applyHeroExperienceGain(
   supabase: SupabaseAdmin,
   gameId: string,
   heroId: string,
-  newExperience: number,
+  experienceWithGain: number,
 ) {
   let hero: HeroLevelRow | null = null;
   const withSkills = await supabase
     .from("heroes")
-    .select("level,skills,hero_class,attack,defense,spell_power,knowledge")
+    .select("experience,specialty,level,skills,hero_class,attack,defense,spell_power,knowledge")
     .eq("id", heroId)
     .maybeSingle();
   if (withSkills.error) {
     const fallback = await supabase
       .from("heroes")
-      .select("level,hero_class,attack,defense,spell_power,knowledge")
+      .select("experience,level,hero_class,attack,defense,spell_power,knowledge")
       .eq("id", heroId)
       .maybeSingle();
     hero = fallback.data as HeroLevelRow | null;
@@ -49,8 +52,12 @@ export async function applyHeroExperienceGain(
   if (!hero) return;
 
   const oldLevel = Number(hero.level ?? 1);
-  const newLevel = computeHeroLevel(newExperience);
   const skills = ((hero.skills ?? {}) as HeroSkills);
+  // Learning applies here because every experience source goes through this function.
+  const gain = Math.max(0, experienceWithGain - Number(hero.experience ?? experienceWithGain));
+  const learningPercent = getLearningPercent(withSpecialtySkills(skills, hero.specialty));
+  const newExperience = experienceWithGain + Math.floor((gain * learningPercent) / 100);
+  const newLevel = computeHeroLevel(newExperience);
 
   if (newLevel <= oldLevel) {
     await supabase.from("heroes").update({ experience: newExperience }).eq("id", heroId);

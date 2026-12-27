@@ -2,6 +2,7 @@ import { computeVisibleTiles, getDailyAdventureMovement, placePlayerStart } from
 import { SURFACE_LEVEL } from "@/lib/game/map-levels";
 import { makeRng } from "@/lib/game/engine/rng";
 import { FACTION_UNITS, UNIT_RULES, getTownWeeklyGrowth } from "@/lib/game/economy";
+import { getSpecialtyStartingSpells, getSpecialtyWarMachines } from "@/lib/game/specialties";
 import { getUnitRule } from "@/lib/game/units";
 import { CLASS_STARTING_STATS, HERO_ROSTER, pickTavernOffer } from "@/lib/game/heroes";
 import { normalizePlayableFaction } from "@/lib/game/playable-factions";
@@ -158,7 +159,9 @@ export async function createGamePlayerSetup(options: CreateGamePlayerSetupOption
     luck: heroStats.luck,
     mana: heroStats.knowledge * 10,
     has_spell_book: true,
-    known_spells: null,
+    // The AI treats "no known spell" as the basic spells, so it keeps an empty list.
+    known_spells: isAi ? null : getSpecialtyStartingSpells(hero?.specialty),
+    war_machines: getSpecialtyWarMachines(hero?.specialty) ?? {},
     artifacts: { inventory: [], equipment: {} },
     x: startPos.x,
     y: startPos.y,

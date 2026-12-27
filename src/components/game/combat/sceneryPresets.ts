@@ -4,9 +4,9 @@ export type SceneryPreset = {
   background: string;
   sky: string;
   horizon: string;
-  mountain: string;
-  tree: string;
-  trunk: string;
+  /** Map sprites (`public/assets/sprites/map`) of the far massifs and of the groves in front. */
+  mountainSprites: string[];
+  treeSprites: string[];
   leftVignette: string;
   rightVignette: string;
   trees: Array<{ left: number; top: number; scale: number }>;
@@ -23,23 +23,27 @@ export function getSceneryPreset(environment: CombatEnvironment): SceneryPreset 
     { left: 90, top: 15, scale: 0.9 },
   ];
   const sparseTrees = [
-    { left: 9, top: 23, scale: 0.74 },
-    { left: 82, top: 20, scale: 0.8 },
+    { left: 9, top: 23, scale: 0.86 },
+    { left: 24, top: 15, scale: 0.72 },
+    { left: 57, top: 16, scale: 0.76 },
+    { left: 76, top: 20, scale: 0.9 },
   ];
   const defaultMountains = [
-    { left: 10, width: 150, height: 94 },
-    { left: 31, width: 210, height: 126 },
-    { left: 59, width: 180, height: 108 },
-    { left: 78, width: 150, height: 86 },
+    { left: 3, width: 220, height: 158 },
+    { left: 17, width: 190, height: 136 },
+    { left: 31, width: 270, height: 188 },
+    { left: 46, width: 200, height: 142 },
+    { left: 60, width: 250, height: 176 },
+    { left: 75, width: 210, height: 150 },
+    { left: 91, width: 240, height: 168 },
   ];
   const noMountains: SceneryPreset["mountains"] = [];
   const base: SceneryPreset = {
     background: "linear-gradient(180deg,#5d6d68 0%,#636a58 26%,#30352b 56%,#141712 100%)",
     sky: "linear-gradient(180deg,rgba(177,192,190,0.48),rgba(112,128,116,0.28) 45%,transparent)",
     horizon: "linear-gradient(180deg,rgba(48,75,55,0.56),rgba(40,53,41,0.2),transparent)",
-    mountain: "linear-gradient(145deg,rgba(86,94,84,0.92),rgba(37,45,39,0.64))",
-    tree: "linear-gradient(160deg,#3f5f45,#182a20)",
-    trunk: "#3f2c1d",
+    mountainSprites: ["massif-mountain-mossy-2x2", "massif-mountain-granite-2x2"],
+    treeSprites: ["grass-oak-copse", "birch-grove", "forest-broadleaf-grove"],
     leftVignette: "radial-gradient(ellipse at bottom left,rgba(24,44,23,0.95),transparent 70%)",
     rightVignette: "radial-gradient(ellipse at bottom right,rgba(45,37,25,0.96),transparent 72%)",
     trees: defaultTrees,
@@ -52,7 +56,8 @@ export function getSceneryPreset(environment: CombatEnvironment): SceneryPreset 
         ...base,
         background: "linear-gradient(180deg,#52665c 0%,#36533f 32%,#1f3527 62%,#101812 100%)",
         horizon: "linear-gradient(180deg,rgba(29,68,43,0.72),rgba(21,54,33,0.42),transparent)",
-        tree: "linear-gradient(160deg,#5f8c52,#102516)",
+        mountainSprites: ["massif-mountain-pine-2x2"],
+        treeSprites: ["forest-pine-grove", "forest-broadleaf-grove", "forest-birch-pine-screen"],
         trees: [...defaultTrees, { left: 39, top: 11, scale: 1.08 }, { left: 54, top: 18, scale: 0.92 }],
       };
     case "sand":
@@ -60,9 +65,8 @@ export function getSceneryPreset(environment: CombatEnvironment): SceneryPreset 
         ...base,
         background: "linear-gradient(180deg,#9aa2a0 0%,#b99957 30%,#6e572e 62%,#211b13 100%)",
         horizon: "linear-gradient(180deg,rgba(157,124,52,0.52),rgba(108,82,32,0.28),transparent)",
-        mountain: "linear-gradient(145deg,rgba(151,115,61,0.88),rgba(71,52,27,0.62))",
-        tree: "linear-gradient(160deg,#a3a03a,#4f4b1d)",
-        trunk: "#5b341c",
+        mountainSprites: ["massif-mountain-desert-2x2"],
+        treeSprites: ["sand-cactus-cluster", "sand-palm-stump"],
         trees: sparseTrees,
       };
     case "snow":
@@ -71,8 +75,8 @@ export function getSceneryPreset(environment: CombatEnvironment): SceneryPreset 
         background: "linear-gradient(180deg,#c7d4d8 0%,#9aaeb2 30%,#56666a 62%,#15191b 100%)",
         sky: "linear-gradient(180deg,rgba(236,249,255,0.62),rgba(188,205,211,0.3) 45%,transparent)",
         horizon: "linear-gradient(180deg,rgba(203,218,218,0.5),rgba(106,125,124,0.22),transparent)",
-        mountain: "linear-gradient(145deg,rgba(226,232,240,0.9),rgba(91,104,111,0.66))",
-        tree: "linear-gradient(160deg,#dbe7de,#2b4a3a)",
+        mountainSprites: ["massif-mountain-snowcap-2x2"],
+        treeSprites: ["snow-pine-grove", "snow-evergreen-drift", "snow-birch-thicket"],
       };
     case "swamp":
       return {
@@ -80,8 +84,8 @@ export function getSceneryPreset(environment: CombatEnvironment): SceneryPreset 
         background: "linear-gradient(180deg,#67715a 0%,#4f6139 30%,#2f3a24 62%,#11160d 100%)",
         sky: "linear-gradient(180deg,rgba(149,160,122,0.48),rgba(82,101,62,0.3) 45%,transparent)",
         horizon: "linear-gradient(180deg,rgba(69,91,42,0.64),rgba(40,57,27,0.28),transparent)",
-        tree: "linear-gradient(160deg,#617f3d,#1f2f16)",
-        trees: [...sparseTrees, { left: 38, top: 24, scale: 0.68 }, { left: 62, top: 23, scale: 0.72 }],
+        treeSprites: ["swamp-willow-grove", "swamp-cypress-cluster", "swamp-mangrove-tangle"],
+        trees: [...sparseTrees, { left: 38, top: 20, scale: 0.9 }, { left: 66, top: 22, scale: 1.02 }],
         mountains: noMountains,
       };
     case "lava":
@@ -90,16 +94,16 @@ export function getSceneryPreset(environment: CombatEnvironment): SceneryPreset 
         background: "linear-gradient(180deg,#5b4b43 0%,#5a2b22 32%,#341817 62%,#110909 100%)",
         sky: "linear-gradient(180deg,rgba(104,71,56,0.58),rgba(90,40,28,0.36) 45%,transparent)",
         horizon: "linear-gradient(180deg,rgba(126,47,27,0.46),rgba(56,19,15,0.35),transparent)",
-        mountain: "linear-gradient(145deg,rgba(75,52,45,0.92),rgba(29,20,18,0.75))",
-        tree: "linear-gradient(160deg,#3c2b24,#140d0b)",
-        trunk: "#27130e",
+        mountainSprites: ["massif-mountain-volcanic-2x2"],
+        treeSprites: ["lava-charred-thorns", "lava-scorched-deadwood"],
         trees: sparseTrees,
       };
     case "mountain":
       return {
         ...base,
         background: "linear-gradient(180deg,#8a918b 0%,#686a62 30%,#383b36 62%,#141614 100%)",
-        mountain: "linear-gradient(145deg,rgba(142,145,137,0.94),rgba(53,56,52,0.72))",
+        mountainSprites: ["massif-mountain-granite-2x2", "massif-mountain-pine-2x2"],
+        treeSprites: ["mountain-fir-grove", "mountain-pine-rock"],
         trees: sparseTrees,
       };
     case "water":
@@ -120,8 +124,7 @@ export function getSceneryPreset(environment: CombatEnvironment): SceneryPreset 
         ...base,
         background: "linear-gradient(180deg,#7c969d 0%,#557884 32%,#264856 62%,#101923 100%)",
         horizon: "linear-gradient(180deg,rgba(56,110,127,0.54),rgba(28,73,91,0.3),transparent)",
-        tree: "linear-gradient(160deg,#567a58,#173028)",
-        mountains: defaultMountains.slice(0, 2),
+        mountains: defaultMountains.slice(0, 3),
         trees: sparseTrees,
       };
     case "road":
@@ -144,7 +147,7 @@ export function getSceneryPreset(environment: CombatEnvironment): SceneryPreset 
         ...base,
         background: "linear-gradient(180deg,#74746b 0%,#826447 30%,#493726 62%,#18120d 100%)",
         horizon: "linear-gradient(180deg,rgba(104,71,43,0.52),rgba(61,42,27,0.24),transparent)",
-        tree: "linear-gradient(160deg,#647342,#202818)",
+        treeSprites: ["birch-grove", "dirt-thorn-scrub", "grass-oak-copse"],
         trees: defaultTrees.slice(0, 5),
       };
     case "grass":

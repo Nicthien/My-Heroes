@@ -33,6 +33,7 @@ import { createNeutralArmyStacksForTile } from "@/lib/game/neutral-armies";
 import { grantMonsterDefeatReward } from "@/lib/game/server/grantMonsterReward";
 import { applyHeroExperienceGain } from "@/lib/game/server/level-up";
 import { recordGameAction, sanitizeActionForLog } from "@/lib/game/server/action-log";
+import { withSpecialtySkills } from "@/lib/game/specialties";
 import { getUnitRule } from "@/lib/game/units";
 import { getTownFortLevel } from "@/lib/game/town-buildings";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -257,8 +258,11 @@ export async function POST(
         townDefender: (targetDefender as unknown as { townLevel?: number | null; townBuildings?: string[] | null }),
       })
     : { towerCount: 0, towerDamage: 0, wallHp: 0, gateHp: 0 };
-  const attackerSkills = (attacker as unknown as { skills?: Record<string, string> }).skills;
-  const defenderSkills = (targetDefender as unknown as { skills?: Record<string, string> }).skills;
+  // Skill specialties count as one more rank for every combat effect below.
+  const attackerProfile = attacker as unknown as CombatHeroProfile;
+  const defenderProfile = targetDefender as unknown as CombatHeroProfile;
+  const attackerSkills = withSpecialtySkills(attackerProfile.skills, attackerProfile.specialty);
+  const defenderSkills = withSpecialtySkills(defenderProfile.skills, defenderProfile.specialty);
   const attackerLeadership = skillLevelValue(attackerSkills, "leadership");
   const defenderLeadership = skillLevelValue(defenderSkills, "leadership");
   // Monumental Grail auras: a player's erected Grail buffs every one of their
@@ -288,7 +292,9 @@ export async function POST(
       heroId: attacker.id,
       attack: attackerStats.attack,
       defense: attackerStats.defense,
-      skills: (attacker as unknown as { skills?: Partial<Record<string, "basic" | "advanced" | "expert">> }).skills ?? {},
+      skills: attackerSkills,
+      specialty: attackerProfile.specialty,
+      level: attackerProfile.level,
       morale: effectiveAttackerMorale,
       luck: effectiveAttackerLuck,
       faction: gamePlayer.faction,
@@ -300,7 +306,9 @@ export async function POST(
       heroId: targetDefender.heroId,
       attack: defenderStats.attack,
       defense: defenderStats.defense,
-      skills: (targetDefender as unknown as { skills?: Partial<Record<string, "basic" | "advanced" | "expert">> }).skills ?? {},
+      skills: defenderSkills,
+      specialty: defenderProfile.specialty,
+      level: defenderProfile.level,
       morale: effectiveDefenderMorale,
       luck: effectiveDefenderLuck,
       faction: defenderPlayer?.faction,
@@ -309,8 +317,8 @@ export async function POST(
     {
       environment,
       tacticsAdvance: {
-        attacker: tacticsAdvanceFor((attacker as unknown as { skills?: Record<string, string> }).skills),
-        defender: tacticsAdvanceFor((targetDefender as unknown as { skills?: Record<string, string> }).skills),
+        attacker: tacticsAdvanceFor(attackerSkills),
+        defender: tacticsAdvanceFor(defenderSkills),
       },
     }
   );
@@ -326,6 +334,8 @@ export async function POST(
         defense: attackerStats.defense,
         morale: effectiveAttackerMorale,
         luck: effectiveAttackerLuck,
+        specialty: attackerProfile.specialty,
+        level: attackerProfile.level,
         armies: attacker.armies,
       },
       {
@@ -336,6 +346,8 @@ export async function POST(
         defense: defenderStats.defense,
         morale: effectiveDefenderMorale,
         luck: effectiveDefenderLuck,
+        specialty: defenderProfile.specialty,
+        level: defenderProfile.level,
         armies: targetDefender.armies,
       },
       { immortalHeroId: devGodModeHeroId }
@@ -359,8 +371,8 @@ export async function POST(
       ),
     };
   }
-  const attackerTacticsAdvance = tacticsAdvanceFor((attacker as unknown as { skills?: Record<string, string> }).skills);
-  const defenderTacticsAdvance = tacticsAdvanceFor((targetDefender as unknown as { skills?: Record<string, string> }).skills);
+  const attackerTacticsAdvance = tacticsAdvanceFor(attackerSkills);
+  const defenderTacticsAdvance = tacticsAdvanceFor(defenderSkills);
   const tacticsAdvantage = attackerTacticsAdvance - defenderTacticsAdvance;
   const tacticsPhase = body.mode === "AUTO" || result
     ? null
@@ -523,6 +535,8 @@ export async function POST(
   }
   return NextResponse.json({ combat: toCombat(combatRow), result: monsterLoot ? { ...result, monsterLoot } : result }, { status: 201 });
 }
+
+type CombatHeroProfile = { skills?: Record<string, string>; specialty?: string | null; level?: number };
 
 function combatTargetLabel(targetType: unknown) {
   const labels: Record<string, string> = {
@@ -1332,6 +1346,8 @@ function getDefender({
       knowledge?: number;
       artifacts?: unknown;
       skills?: Partial<Record<string, "basic" | "advanced" | "expert">>;
+      specialty?: string | null;
+      level?: number;
       armies: UnitStack[];
       x: number;
       y: number;
@@ -1358,6 +1374,8 @@ function getDefender({
         knowledge: Number(hero.knowledge ?? 0),
         artifacts: hero.artifacts,
         skills: hero.skills ?? {},
+        specialty: hero.specialty,
+        level: hero.level,
         armies: hero.armies,
         x: hero.x,
         y: hero.y,

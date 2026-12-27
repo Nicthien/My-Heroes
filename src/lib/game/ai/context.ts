@@ -19,6 +19,7 @@ import { BuildingType, Faction, GameMap, MapLevelId, MapObject, Position, Resour
 import { calculateStacksPower } from "./combat";
 import type { AiBoat, AiContext, AiDifficulty, AiDifficultyProfile, AiGame, AiPlayer, AiThreat, AiTown } from "./types";
 import { loadAiMemory } from "./strategy/memory";
+import { normalizeDifficulty } from "./difficulty";
 import { getPersonalityProfile, mergeDifficultyProfile } from "./strategy/personality";
 import { computePosture } from "./strategy/posture";
 
@@ -41,7 +42,7 @@ export const AI_BUILD_PRIORITY: BuildingType[] = [
   BuildingType.DWELLING_4,
 ];
 
-const DIFFICULTY_PROFILES: Record<AiDifficulty, AiDifficultyProfile> = {
+export const DIFFICULTY_PROFILES: Record<AiDifficulty, AiDifficultyProfile> = {
   simple: {
     neutralPowerRatio: 1.35,
     humanPowerRatio: 1.8,
@@ -110,7 +111,7 @@ export function buildAiContext(
 
   const memory = loadAiMemory(game, player);
   const personalityProfile = getPersonalityProfile(memory.personality);
-  const profile = mergeDifficultyProfile(DIFFICULTY_PROFILES[difficulty], memory.personality);
+  const profile = mergeDifficultyProfile(DIFFICULTY_PROFILES[difficulty], memory.personality, difficulty);
   const partial: AiContext = {
     game,
     player,
@@ -222,10 +223,6 @@ export function playerResources(player: Pick<AiPlayer, "gold" | "wood" | "ore" |
 
 export function normalizeFaction(faction: string | undefined): Faction {
   return faction && Object.values(Faction).includes(faction as Faction) ? (faction as Faction) : Faction.CASTLE;
-}
-
-export function normalizeDifficulty(difficulty: string | null | undefined): AiDifficulty {
-  return difficulty === "normal" || difficulty === "hard" ? difficulty : "simple";
 }
 
 export function normalizeTownCenter(buildings: string[]) {

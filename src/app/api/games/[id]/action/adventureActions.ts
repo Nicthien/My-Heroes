@@ -8,7 +8,7 @@ import { getGrailLocation } from "@/lib/game/grail";
 import { getHeroMana, getSpell, getSpellCost, heroKnowsSpell, type SpellId } from "@/lib/game/spells";
 import { AdventureBuildingType, type GameMap, type Position, type Resources } from "@/lib/game/types";
 import { WAR_MACHINE_COST, type WarMachineKey } from "@/lib/game/war-machines-shop";
-import type { HeroStatKey, MapBuildingLocation, MinimalBoat, MinimalBuilding, MinimalHero, MinimalPlayer, MinimalTown, SupabaseAdminClient } from "./types";
+import type { AdventureBuildingChoice, MapBuildingLocation, MinimalBoat, MinimalBuilding, MinimalHero, MinimalPlayer, MinimalTown, SupabaseAdminClient } from "./types";
 
 type ActionRecord = Record<string, unknown>;
 type CombatLike = {
@@ -44,7 +44,7 @@ type AdventureActionHelpers = {
     object: MapBuildingLocation["object"];
     position: Position;
     explored: Set<string>;
-    choice?: HeroStatKey | "gold" | "experience";
+    choice?: AdventureBuildingChoice["value"];
   }) => Promise<unknown>;
   logPlayerAction: (
     supabase: SupabaseAdminClient,
@@ -53,7 +53,7 @@ type AdventureActionHelpers = {
     gamePlayer: MinimalPlayer,
     action: ActionRecord,
   ) => Promise<void>;
-  normalizeHeroStatChoice: (value: unknown) => HeroStatKey | "gold" | "experience" | undefined;
+  normalizeHeroStatChoice: (value: unknown) => AdventureBuildingChoice["value"] | undefined;
   updatePlayerResources: (
     supabase: SupabaseAdminClient,
     playerId: string,
@@ -233,7 +233,7 @@ export async function handleAdventureAction({
     if (!hasDevInfiniteMana && !heroKnowsSpell(hero, spell.id)) return NextResponse.json({ error: "Sort inconnu" }, { status: 400 });
 
     const effectiveStats = getEffectiveHeroStatsFromValues(hero);
-    const mana = getHeroMana({ mana: hero.mana, knowledge: effectiveStats.knowledge, skills: hero.skills });
+    const mana = getHeroMana({ mana: hero.mana, knowledge: effectiveStats.knowledge, skills: hero.skills, specialty: hero.specialty });
     const cost = getSpellCost(spell);
     if (!spell.implemented) return NextResponse.json({ error: "Sort non implemente" }, { status: 400 });
     if (!hasDevInfiniteMana && mana < cost) return NextResponse.json({ error: "Mana insuffisant" }, { status: 400 });

@@ -69,6 +69,19 @@ export function placeAdventureBuildings(ctx: PlacementContext, tuning: RmgTuning
   placeExternalDwellings(ctx, adventureMultiplier);
   placeWaterAdventureObjects(ctx, adventureMultiplier);
   placeWaterMonsterPatrols(ctx);
+  if (adventureMultiplier > 0) placeHomeSeerHuts(ctx);
+}
+
+/** Every player gets a quest close to home: one Seer's Hut per starting zone. */
+function placeHomeSeerHuts(ctx: PlacementContext): void {
+  for (let zoneId = 0; zoneId < ctx.zoneGrid.meta.length; zoneId++) {
+    if (ctx.zoneGrid.meta[zoneId].type !== "player") continue;
+    const hasHut = tilesInZone(ctx.zoneGrid, ctx.width, ctx.height, zoneId)
+      .some(({ x, y }) => ctx.tiles[y][x].object?.subtype === AdventureBuildingType.SEER_HUT);
+    if (hasHut) continue;
+    const tile = findAdventureTile(ctx, zoneId, AdventureBuildingType.SEER_HUT, zoneReachableTiles(ctx, zoneId));
+    if (tile) placeAdventureBuilding(tile, AdventureBuildingType.SEER_HUT);
+  }
 }
 
 export function repairUnreachableAdventureBuildings(map: GameMap, reachable: Set<string>): void {

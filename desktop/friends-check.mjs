@@ -49,8 +49,8 @@ try {
   const host = await newPlayer();
   await host.goto(stack.startUrl);
   await newGameButton(host).waitFor();
-  assert.equal(await host.getByRole("button", { name: "Rejoindre" }).count(), 0);
-  await host.getByRole("button", { name: "Entre amis" }).click();
+  assert.equal(await host.getByRole("button", { name: "Rejoindre", exact: true }).count(), 0);
+  await host.getByRole("button", { name: "Options" }).click();
   await host.getByRole("button", { name: "Ouvrir mon jeu" }).click();
   const link = await host.getByTestId("friends-link-local").first().inputValue();
   assert.match(link, new RegExp(`^http://${address.replaceAll(".", "\\.")}:\\d+/invitation/[A-Z0-9]{10}$`));
@@ -80,18 +80,21 @@ try {
     await page.getByLabel("Code personnel").fill(secret);
     await page.getByRole("button", { name: "Entrer" }).click();
   };
-  await enter(friend, link, "Joueur", "secret1");
+  await enter(friend, link, "Joueur", "1234");
   await friend.getByRole("alert").filter({ hasText: "déjà pris" }).waitFor();
   await friend.screenshot({ path: join(shots, "12-invitation.png") });
-  await enter(friend, link, "Zoé", "secret1");
+  await enter(friend, link, "Zoé", "1234");
   await newGameButton(friend).waitFor();
   await friend.getByText("Bienvenue, Zoé").waitFor();
   assert.equal(await friend.evaluate(() => window.isSecureContext), false, "must be tested like a home network address");
-  for (const name of ["Entre amis", "Signaler un bug"]) assert.equal(await friend.getByRole("button", { name }).count(), 0, name);
+  for (const name of ["Rejoindre un ami", "Signaler un bug"]) assert.equal(await friend.getByRole("button", { name }).count(), 0, name);
   await friend.getByRole("button", { name: "Options" }).click();
   await friend.getByLabel("Pseudo").waitFor();
   assert.equal(await friend.getByTestId("local-saves").count(), 0);
+  assert.equal(await friend.getByTestId("local-friends").count(), 0);
   await friend.getByRole("button", { name: "Annuler" }).click();
+  const short = await friend.request.post(`${friendsUrl}/invitation/join`, { headers: { origin: friendsUrl }, data: { name: "Court", secret: "123" } });
+  assert.deepEqual([short.status(), await short.json()], [400, { error: "secret" }]);
   step("friend signed in");
 
   // An invited friend can only be themself.
@@ -175,13 +178,13 @@ try {
 
   // Another device, or a new address of the host: name and personal code are enough.
   const phone = await newPlayer();
-  await enter(phone, link, "zoé", "wrong-secret");
+  await enter(phone, link, "zoé", "4321");
   await phone.getByRole("alert").waitFor();
-  await enter(phone, link, "zoé", "secret1");
+  await enter(phone, link, "zoé", "1234");
   await phone.getByText("Duel").first().waitFor();
   step("friend recognised on another device");
 
-  await host.getByRole("button", { name: "Entre amis" }).click();
+  await host.getByRole("button", { name: "Options" }).click();
   await host.getByRole("button", { name: "Nouveau lien" }).click();
   await host.waitForFunction((old) => document.querySelector("[data-testid=friends-link-local]")?.value !== old, link);
   await friend.goto(link);

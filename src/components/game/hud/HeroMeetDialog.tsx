@@ -12,6 +12,7 @@ import {
   normalizeArtifactBag,
   type ArtifactSlot,
 } from "@/lib/game/artifacts";
+import { getScholarLessons, getScholarSpellLevel } from "@/lib/game/scholar";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { getApiErrorMessage, unitTypeLabel } from "./helpers";
 import { UnitSprite } from "./UnitSprite";
@@ -87,6 +88,10 @@ export function HeroMeetDialog({
     });
   }
 
+  const scholarLevel = getScholarSpellLevel(leftHero, rightHero);
+  const scholarLessons =
+    getScholarLessons(leftHero, rightHero).length + getScholarLessons(rightHero, leftHero).length;
+
   async function unequip(side: Side, slot: ArtifactSlot) {
     const hero = side === "left" ? leftHero : rightHero;
     await dispatch({ type: "UNEQUIP_ARTIFACT", heroId: hero.id, slot });
@@ -140,7 +145,19 @@ export function HeroMeetDialog({
           />
         </div>
 
-        <div className="border-t-2 border-amber-700/50 bg-stone-950/80 px-5 py-3 text-right">
+        <div className="flex items-center justify-end gap-3 border-t-2 border-amber-700/50 bg-stone-950/80 px-5 py-3">
+          {scholarLevel > 0 && (
+            <button
+              type="button"
+              className="mr-auto rounded-md border border-violet-400/60 bg-violet-950/70 px-4 py-2 text-sm font-black text-violet-100 transition hover:border-violet-200 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={pending || scholarLessons === 0}
+              title={t("heroMeet.scholarHint", { level: scholarLevel })}
+              onClick={() => void dispatch({ type: "SCHOLAR_EXCHANGE", heroId: leftHero.id, otherHeroId: rightHero.id })}
+              data-testid="scholar-exchange"
+            >
+              {scholarLessons > 0 ? t("heroMeet.scholarExchange", { n: scholarLessons }) : t("heroMeet.scholarNothing")}
+            </button>
+          )}
           <button
             type="button"
             className="rounded-md border border-amber-500/60 bg-gradient-to-b from-amber-700 to-amber-900 px-4 py-2 text-sm font-black uppercase tracking-wider text-amber-50 shadow-inner shadow-black/40 transition hover:from-amber-600 hover:to-amber-800"

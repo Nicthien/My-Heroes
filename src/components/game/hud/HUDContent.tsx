@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { DISPLAY_PREFERENCE_EVENT, getSavedFpsDisplay } from "@/lib/settings/displayPreferences";
+import { DISPLAY_PREFERENCE_EVENT, getSavedEndTurnReminder, getSavedFpsDisplay } from "@/lib/settings/displayPreferences";
+import { MINIMUM_ADVENTURE_STEP_COST } from "@/lib/game/engine";
+import { getWeekEvent } from "@/lib/game/week-events";
+import { EndTurnReminderDialog } from "./EndTurnReminderDialog";
 import { fetchWithSupabaseAuth, useSession } from "@/lib/auth/client";
 import { version as APP_VERSION } from "../../../../package.json";
 import { isLocalMode } from "@/lib/config/supabaseEnv";
@@ -17,6 +20,7 @@ import { GameRulesPopup } from "./GameRulesPopup";
 import { HudTutorial } from "./HudTutorial";
 import { PlayersListPanel } from "./PlayersListPanel";
 import { PuzzleMapModal } from "./PuzzleMapModal";
+import { QuestLogModal } from "./QuestLogModal";
 import { PlayerJournalPanel } from "./PlayerJournalPanel";
 import { CountDialog } from "./townDialogs";
 import { TownSummaryTab } from "./TownSummaryTab";
@@ -78,6 +82,7 @@ import CollapsiblePanel from "./CollapsiblePanel";
 import { KingHealthGauge } from "./gauges";
 import MiniMap from "./MiniMap";
 import DesktopHudWindows from "./DesktopHudWindows";
+import { LobbyInvite } from "./LobbyInvite";
 import { ActiveCombatsList } from "../combat/ActiveCombatsPanel";
 import { useDraggableWindow } from "./useDraggableWindow";
 import AdventureMusicControl from "./AdventureMusicControl";
@@ -139,6 +144,8 @@ export function HUDContent() {
     };
   }, []);
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
+  // Turn number the reminder was opened on: it closes by itself when the day changes.
+  const [endTurnReminderTurn, setEndTurnReminderTurn] = useState<number | null>(null);
   const [guestConversionOpen, setGuestConversionOpen] = useState(false);
   const [convertTownOpen, setConvertTownOpen] = useState(false);
   const nullableGameState = useGameStore((state) => state.gameState);
@@ -148,6 +155,8 @@ export function HUDContent() {
   const setCombatMessage = useGameStore((state) => state.setCombatMessage);
   const grailPuzzleOpen = useGameStore((state) => state.grailPuzzleOpen);
   const setGrailPuzzleOpen = useGameStore((state) => state.setGrailPuzzleOpen);
+  const questLogOpen = useGameStore((state) => state.questLogOpen);
+  const setQuestLogOpen = useGameStore((state) => state.setQuestLogOpen);
   const pendingHeroMeet = useGameStore((state) => state.pendingHeroMeet);
   // Shared with the map renderer so the night overlay greys the screen on click,
   // before the end-turn roundtrip resolves. See gameStore.endingTurn.
@@ -169,6 +178,7 @@ export function HUDContent() {
     fallbackSize: { width: 352, height: 520 },
   });
   const isPending = gameState.status === "PENDING";
+  const weekEvent = getWeekEvent(gameState.id, gameState.turnNumber);
   const canStartPendingGame = Boolean(myPlayer?.turnOrder === 0 || adminObserverMode);
   const hasActiveCombats = (gameState.activeCombats ?? []).some((combat) =>
     myPlayer
@@ -310,7 +320,7 @@ export function HUDContent() {
     if (!gameState) return;
     const goToDashboard = () => {
       useGameStore.getState().resetGame();
-      router.push("/dashboard");
+      router.push(gameState.campaignMissionId && gameState.status === "COMPLETED" ? "/dashboard?campaign=1" : "/dashboard");
     };
 
     if (adminObserverMode || !myPlayer) {
@@ -361,6 +371,18 @@ export function HUDContent() {
     } finally {
       useGameStore.getState().setEndingTurn(false);
     }
+  };
+
+  const idleHeroes = (myPlayer?.heroes ?? []).filter((hero) => hero.movement >= MINIMUM_ADVENTURE_STEP_COST);
+
+  // Player-initiated end of turn. The turn timer calls handleEndTurn directly.
+  const requestEndTurn = () => {
+    if (!canAct || turnSubmitting || hasActiveCombats) return;
+    if (idleHeroes.length > 0 && getSavedEndTurnReminder()) {
+      setEndTurnReminderTurn(gameState.turnNumber);
+      return;
+    }
+    void handleEndTurn();
   };
 
   const handleCancelEndTurn = async () => {
@@ -994,7 +1016,7 @@ export function HUDContent() {
     myPlayerId: myPlayer?.id,
     canAct,
     optionsOpen,
-    onEndTurn: handleEndTurn,
+    onEndTurn: requestEndTurn,
     onOpenMenu: () => setOptionsOpen(true),
   });
   // While it's my active turn, the live clock is the game's current-turn start.
@@ -1261,6 +1283,15 @@ export function HUDContent() {
                 <span>{t("hud.calYear", { n: gameState.calendar.yearNumber })} · {t("hud.calMonth", { n: gameState.calendar.monthOfYear })}</span>
                 <span className="mx-1 text-amber-700">◆</span>
                 <span>{t("hud.calWeek", { n: gameState.calendar.weekOfMonth })} · {t("hud.calDay", { n: gameState.calendar.dayOfWeek })}</span>
+                {weekEvent !== "calm" && (
+                  <span
+                    className="block normal-case tracking-normal text-amber-300"
+                    title={t(`weekEvent.${weekEvent}.effect`)}
+                    data-testid="week-event"
+                  >
+                    {t(`weekEvent.${weekEvent}.name`)} : {t(`weekEvent.${weekEvent}.short`)}
+                  </span>
+                )}
               </div>
             </div>
             {/* Headless: keeps the adventure music engine running; the audio
@@ -1332,7 +1363,7 @@ export function HUDContent() {
                 )}
               </>
             ) : myPlayer ? (
-              <ResourceBar player={myPlayer} />
+              <ResourceBar player={myPlayer} weekEvent={getWeekEvent(gameState.id, gameState.turnNumber + 1)} />
             ) : null}
             {showFps && !adminObserverMode && (
               <div
@@ -1354,6 +1385,12 @@ export function HUDContent() {
                 },
                 ...(!isPending && !adminObserverMode && myPlayer
                   ? [
+                      {
+                        key: "quests",
+                        label: t("quest.open"),
+                        onClick: () => setQuestLogOpen(true),
+                        dataTestId: "menu-quests",
+                      } satisfies GameMenuItem,
                       {
                         key: "help",
                         label: t("menu.help"),
@@ -1428,6 +1465,10 @@ export function HUDContent() {
         />
       )}
 
+      {questLogOpen && myPlayer && (
+        <QuestLogModal gameState={gameState} player={myPlayer} onClose={() => setQuestLogOpen(false)} />
+      )}
+
       <OptionsDialog open={optionsOpen} onClose={() => setOptionsOpen(false)} />
 
       <GuestAccountConversionModal
@@ -1465,6 +1506,22 @@ export function HUDContent() {
         }}
         onCancel={() => setConfirmQuitOpen(false)}
       />
+
+      {endTurnReminderTurn === gameState.turnNumber && canAct && idleHeroes.length > 0 && (
+        <EndTurnReminderDialog
+          heroes={idleHeroes}
+          onShowHero={(hero) => {
+            setEndTurnReminderTurn(null);
+            useGameStore.getState().selectHero(hero.id);
+            useGameStore.getState().focusTile(hero.position.x, hero.position.y);
+          }}
+          onConfirm={() => {
+            setEndTurnReminderTurn(null);
+            void handleEndTurn();
+          }}
+          onCancel={() => setEndTurnReminderTurn(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={convertTownOpen}
@@ -1915,6 +1972,7 @@ export function HUDContent() {
                 </div>
               )}
             </div>
+            {canStartPendingGame && gameState.players.length < (gameState.maxPlayers ?? 8) && <LobbyInvite />}
             {canStartPendingGame ? (
               <>
                 <div className="mt-3 text-xs text-amber-200/60">{t("hud.startGameHint")}</div>
@@ -1946,7 +2004,7 @@ export function HUDContent() {
                 : "cursor-not-allowed border-stone-700 bg-stone-900 text-stone-500"
             } ${showTurnTimerRing ? "!border-2 !border-black/45 shadow-[0_0_28px_rgba(0,0,0,0.45)]" : ""}`}
             disabled={turnSubmitting || (!canAct && !isWaitingForPlayers) || hasActiveCombats}
-            onClick={isWaitingForPlayers ? handleCancelEndTurn : handleEndTurn}
+            onClick={isWaitingForPlayers ? handleCancelEndTurn : requestEndTurn}
             data-testid="end-turn"
             data-tutorial="end-turn"
             title={isWaitingForPlayers ? t("hud.cancelEndTurn") : t("hud.endTurn")}
@@ -2056,7 +2114,7 @@ export function HUDContent() {
                   : "cursor-not-allowed border-stone-700 bg-stone-900 text-stone-500"
             }`}
             disabled={turnSubmitting || (!canAct && !isWaitingForPlayers) || hasActiveCombats}
-            onClick={isWaitingForPlayers ? handleCancelEndTurn : handleEndTurn}
+            onClick={isWaitingForPlayers ? handleCancelEndTurn : requestEndTurn}
             data-testid="end-turn-mobile"
             title={isWaitingForPlayers ? t("hud.cancelEndTurn") : t("hud.endTurn")}
           >

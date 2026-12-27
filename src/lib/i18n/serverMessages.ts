@@ -6,6 +6,11 @@ import type { Locale } from "./types";
 // string; unknown / interpolated messages fall back to the server text.
 const SERVER_MESSAGE_EN: Record<string, string> = {
   "Action inconnue": "Unknown action",
+  "Mission de campagne invalide.": "Invalid campaign mission.",
+  "Terminez d'abord la mission précédente.": "Finish the previous mission first.",
+  "Une mission de campagne se joue seul.": "A campaign mission is played alone.",
+  "Impossible de charger la campagne.": "Could not load the campaign.",
+  "L'érudit n'a plus de quête pour vous.": "The seer has no more quests for you.",
   "Le pseudo est requis.": "Username is required.",
   "L'adresse mail est requise.": "Email address is required.",
   "Le mot de passe est requis.": "Password is required.",
@@ -133,7 +138,6 @@ const SERVER_MESSAGE_EN: Record<string, string> = {
   "Fontaine de fortune visitée : +1 Chance.": "Fountain of Fortune visited: +1 Luck.",
   "Fusion invalide": "Invalid merge",
   "Garnison insuffisante": "Insufficient garrison",
-  "Hutte d'érudit visitée : +1000 XP, +10 mana.": "Scholar's Hut visited: +1000 XP, +10 mana.",
   "Héros inconnu": "Unknown hero",
   "Héros indisponible": "Hero unavailable",
   "Héros invalide": "Invalid hero",

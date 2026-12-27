@@ -16,6 +16,8 @@ import { countSkillLevels, generateSkillChoices, sanitizePendingSkillEntry, type
 import { normalizeTownBuildings } from "./town-buildings";
 import { normalizeScoreStats } from "./score";
 import { normalizeVictoryCondition } from "./victory";
+import { getGameCampaignMission } from "./campaign";
+import { readQuestLogs } from "./quests";
 import { computeGrailHint, getGrailLocation, playerHasGrailEffect } from "./grail";
 
 interface ApiPlayer {
@@ -769,6 +771,7 @@ export function mapApiToGameState(
     turnTimeLimit: readTurnTimeLimit(data.gameConfig),
     currentTurnStartedAt: (data.currentTurnStartedAt as string | null | undefined) ?? null,
     winnerId: data.winnerId as string | undefined,
+    campaignMissionId: getGameCampaignMission(data.gameConfig)?.id,
     victoryCondition: normalizeVictoryCondition((data.gameConfig as Record<string, unknown> | null)?.victory),
     neutralArmies,
     gates,
@@ -869,6 +872,7 @@ function extractAdventureVisitState(rawMapState: unknown): AdventureBuildingStat
     signaledLighthouses: (mapState.signaledLighthouses as Record<string, string[]> | undefined) ?? {},
     mysticalGardenVisits: (mapState.mysticalGardenVisits as Record<string, string> | undefined) ?? {},
     weeklyAdventureVisits: (mapState.weeklyAdventureVisits as Record<string, string> | undefined) ?? {},
+    quests: readQuestLogs(mapState),
   };
 }
 

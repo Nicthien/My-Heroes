@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import type { CombatEnvironment, CombatTerrainFeature } from "@/lib/game/types";
+import type { CombatEnvironment, CombatTerrainFeature, Faction } from "@/lib/game/types";
 import { TILE_DEPTH, TILE_HEIGHT, TILE_WIDTH } from "./combatLayout";
 import { getBattleTileTexture, getSceneryPreset, getTileStrokeColor, getTileTopColor } from "./sceneryPresets";
 
@@ -188,7 +188,38 @@ function ShipDeckScenery() {
   );
 }
 
-export function BattlefieldScenery({ environment }: { environment: CombatEnvironment }) {
+/** A map sprite standing on the horizon, softened by the distance. */
+function DistantSprite({ name, width, height, left, bottom, className, swayDelay }: {
+  name: string;
+  width: number;
+  height: number;
+  /** Center of the sprite, in % of the battlefield width. */
+  left: number;
+  /** Distance from the top of the battlefield to the foot of the sprite, in px. */
+  bottom: number;
+  className: string;
+  /** Sways in the wind, starting this many seconds into the movement. */
+  swayDelay?: number;
+}) {
+  return (
+    <span
+      className={`absolute block -translate-x-1/2 ${swayDelay === undefined ? "" : "combat-tree-sway"}`}
+      style={{ left: `${left}%`, top: bottom - height, width, height, animationDelay: swayDelay === undefined ? undefined : `${-swayDelay}s` }}
+    >
+      <Image
+        src={`/assets/sprites/map/${name}.webp`}
+        alt=""
+        fill
+        unoptimized
+        sizes={`${width}px`}
+        className={`object-contain object-bottom ${className}`}
+        draggable={false}
+      />
+    </span>
+  );
+}
+
+export function BattlefieldScenery({ environment, townFaction }: { environment: CombatEnvironment; townFaction?: Faction }) {
   const preset = getSceneryPreset(environment);
   const trees = preset.trees;
   const mountains = preset.mountains;
@@ -196,26 +227,39 @@ export function BattlefieldScenery({ environment }: { environment: CombatEnviron
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" style={{ background: preset.background }}>
       <div className="absolute inset-x-0 top-0 h-52" style={{ background: preset.sky }} />
-      <span className="absolute left-0 right-0 top-24 h-36" style={{ background: preset.horizon }} />
       {mountains.map((mountain, index) => (
-        <span
+        <DistantSprite
           key={index}
-          className="absolute top-2 blur-[0.2px] [clip-path:polygon(50%_0,100%_100%,0_100%)]"
-          style={{ left: `${mountain.left}%`, width: mountain.width, height: mountain.height, background: preset.mountain }}
+          name={preset.mountainSprites[index % preset.mountainSprites.length]}
+          width={mountain.width}
+          height={mountain.height}
+          left={mountain.left}
+          bottom={196}
+          className="opacity-80 blur-[0.6px] brightness-[0.82] saturate-[0.6] [mask-image:linear-gradient(180deg,#000_62%,transparent_96%)]"
         />
       ))}
+      {(environment.theme === "settlement" || environment.theme === "building") && (
+        <DistantSprite
+          name={`town-${townFaction ?? "castle"}`}
+          width={300}
+          height={225}
+          left={66}
+          bottom={232}
+          className="brightness-[0.8] saturate-[0.8]"
+        />
+      )}
+      <span className="absolute left-0 right-0 top-20 h-40 [mask-image:linear-gradient(180deg,transparent,#000_45%)]" style={{ background: preset.horizon }} />
       {trees.map((tree, index) => (
-        <span
+        <DistantSprite
           key={index}
-          className="absolute h-36 w-24 origin-bottom"
-          style={{ left: `${tree.left}%`, top: `${tree.top}%`, transform: `scale(${tree.scale})` }}
-        >
-          <span className="absolute bottom-0 left-1/2 h-16 w-3 -translate-x-1/2" style={{ background: preset.trunk }} />
-          <span
-            className="absolute bottom-8 left-1/2 h-24 w-20 -translate-x-1/2 opacity-90 [clip-path:polygon(50%_0,90%_42%,72%_42%,100%_82%,64%_78%,50%_100%,36%_78%,0_82%,28%_42%,10%_42%)]"
-            style={{ background: preset.tree }}
-          />
-        </span>
+          name={preset.treeSprites[index % preset.treeSprites.length]}
+          width={150 * tree.scale}
+          height={150 * tree.scale}
+          left={tree.left}
+          bottom={204 + tree.top * 2}
+          swayDelay={(tree.left * 0.09) % 6}
+          className="brightness-[0.78] saturate-[0.85]"
+        />
       ))}
       {(environment.road || environment.theme === "road") && (
         <span className="absolute bottom-[10%] left-1/2 h-28 w-[62rem] -translate-x-1/2 skew-x-[-18deg] rounded-[50%] bg-stone-700/45 shadow-[inset_0_0_22px_rgba(250,204,21,0.12)]" />
@@ -224,9 +268,6 @@ export function BattlefieldScenery({ environment }: { environment: CombatEnviron
         <span className="absolute bottom-[13%] left-[8%] h-28 w-[34rem] -skew-x-12 rounded-[50%] bg-cyan-300/18 shadow-[inset_0_0_34px_rgba(125,211,252,0.34)]" />
       )}
       {environment.theme === "water" && <ShipDeckScenery />}
-      {(environment.theme === "settlement" || environment.theme === "building") && (
-        <span className="absolute right-[8%] top-[18%] h-36 w-44 bg-[linear-gradient(145deg,rgba(120,91,54,0.78),rgba(39,25,13,0.58))] shadow-[0_18px_32px_rgba(0,0,0,0.28)] [clip-path:polygon(12%_100%,12%_42%,28%_42%,28%_22%,50%_4%,72%_22%,72%_42%,88%_42%,88%_100%)]" />
-      )}
       {environment.theme === "lava" && (
         <span className="absolute bottom-[16%] right-[12%] h-24 w-[28rem] -skew-x-12 rounded-[50%] bg-orange-500/22 shadow-[0_0_42px_rgba(249,115,22,0.35),inset_0_0_22px_rgba(254,240,138,0.35)]" />
       )}

@@ -4,6 +4,7 @@ import { markHeroCombatSpellCast } from "@/lib/game/combat/spells";
 import type { SiegeState } from "@/lib/game/combat/siege";
 import { evaluateGameLifecycle } from "@/lib/game/server/lifecycle";
 import { clearDestroyedWarMachines } from "@/lib/game/server/war-machines";
+import { withSpecialtySkills } from "@/lib/game/specialties";
 import { recordGameAction, recordTownCaptureFromCombat } from "@/lib/game/server/action-log";
 import { applyCombatScoreOutcome } from "@/lib/game/server/score-stats";
 import type { CombatBoardUnit, CombatSideStatsSnapshot, CombatSummary, CombatTerrainFeature } from "@/lib/game/types";
@@ -89,7 +90,7 @@ export async function runAiCombatTurns(supabase: SupabaseAdmin, gameId: string, 
     if (actor.ownerPlayerId === null) return toCombat(combat);
     if (actor.ownerPlayerId !== null && !aiPlayerIds.has(actor.ownerPlayerId)) return toCombat(combat);
 
-    const heroSpellFields = "attack,defense,spell_power,knowledge,mana,has_spell_book,known_spells,skills";
+    const heroSpellFields = "attack,defense,spell_power,knowledge,mana,has_spell_book,known_spells,skills,specialty,level";
     const { data: attackerHero, error: attackerError } = await supabase
       .from("heroes")
       .select(heroSpellFields)
@@ -278,7 +279,9 @@ function buildSpellHero(
     mana: hero.mana == null ? null : Number(hero.mana),
     knownSpellIds: (hero.known_spells as string[] | null) ?? null,
     hasSpellBook: hero.has_spell_book !== false,
-    skills: (hero.skills as Partial<Record<string, "basic" | "advanced" | "expert">>) ?? undefined,
+    skills: withSpecialtySkills(hero.skills as Partial<Record<string, string>> | null, hero.specialty as string | null),
+    specialty: hero.specialty as string | null,
+    level: Number(hero.level ?? 1),
   };
 }
 

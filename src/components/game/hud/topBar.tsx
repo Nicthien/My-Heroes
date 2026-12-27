@@ -5,6 +5,8 @@ import { Faction, type GameState, type PersistentCombat, type Player, type Resou
 import { findActiveCombatTruce } from "@/lib/game/combat/truce";
 import { RESOURCE_BUILDING_RULES, getFactionBuildingRule } from "@/lib/game/economy";
 import { getEstatesGold } from "@/lib/game/skills";
+import { getSpecialtyIncome, withSpecialtySkills } from "@/lib/game/specialties";
+import { applyWeekEventToGold, applyWeekEventToMine, type WeekEventId } from "@/lib/game/week-events";
 import { getTownGoldProduction } from "@/lib/game/town-buildings";
 import { HourglassIcon, MoonIcon, SunIcon } from "./theme";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -22,10 +24,10 @@ const RESOURCE_ITEMS = [
 
 type ResourceItem = (typeof RESOURCE_ITEMS)[number];
 
-export function ResourceBar({ player }: { player: Player }) {
+export function ResourceBar({ player, weekEvent = "calm" }: { player: Player; weekEvent?: WeekEventId }) {
   const { t } = useI18n();
   const resources = player.resources;
-  const income = getPlayerResourceIncomePerTurn(player);
+  const income = getPlayerResourceIncomePerTurn(player, weekEvent);
 
   return (
     <div data-tutorial="resources" className="mobile-resource-bar grid w-[clamp(21rem,34vw,27rem)] grid-cols-[1.15fr_repeat(3,1fr)] grid-rows-2 gap-1.5 text-xs xl:text-sm">
@@ -57,12 +59,12 @@ export function ResourceBar({ player }: { player: Player }) {
   );
 }
 
-function getPlayerResourceIncomePerTurn(player: Player): Resources {
+function getPlayerResourceIncomePerTurn(player: Player, weekEvent: WeekEventId): Resources {
   const income = createEmptyResourceTotals();
 
   for (const building of player.resourceBuildings ?? []) {
     const rule = RESOURCE_BUILDING_RULES.find((item) => item.type === building.type);
-    if (rule) addResourceProduction(income, rule.production);
+    if (rule) addResourceProduction(income, applyWeekEventToMine(weekEvent, rule.production));
   }
 
   let totalGoldInterestPercent = 0;
@@ -83,8 +85,10 @@ function getPlayerResourceIncomePerTurn(player: Player): Resources {
   }
 
   for (const hero of player.heroes ?? []) {
-    income.gold += getEstatesGold(hero.skills);
+    income.gold += getEstatesGold(withSpecialtySkills(hero.skills, hero.specialty));
+    addResourceProduction(income, getSpecialtyIncome(hero.specialty));
   }
+  income.gold = applyWeekEventToGold(weekEvent, income.gold);
 
   return income;
 }

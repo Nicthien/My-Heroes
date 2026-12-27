@@ -1,10 +1,14 @@
 "use client";
 
-import { Callout, Chip, GuideSection, Lead, Sprite, SubBlock } from "./guidePrimitives";
+import { formatArtifactBonus } from "@/components/game/hud/ArtifactSets";
+import { getArtifactSet } from "@/lib/game/artifact-sets";
+import { useI18n } from "@/lib/i18n/I18nProvider";
+import { Callout, GuideSection, Lead, Sprite, SubBlock } from "./guidePrimitives";
 import { ARTIFACT_COMBOS } from "./guideData";
 
 /** End-game and special systems: Grail, King mode, town rallying, artifact combos. */
 export function GameMechanicsView() {
+  const { t } = useI18n();
   return (
     <>
       <GuideSection id="grail" title="Le Graal" icon="🏆">
@@ -54,8 +58,8 @@ export function GameMechanicsView() {
 
       <GuideSection id="artifact-combos" title="Combinaisons d’artefacts" icon="🧩">
         <Lead>
-          Certains artefacts forment des <strong>ensembles</strong> : portés tous ensemble par un même
-          héros, ils débloquent des effets renforcés. Voici les ensembles existants.
+          Certains artefacts forment des <strong>ensembles</strong> : dès deux pièces portées par un même
+          héros, ils donnent un bonus, qui grandit avec le nombre de pièces. Les bonus s’additionnent.
         </Lead>
         <div className="space-y-4">
           {ARTIFACT_COMBOS.map((combo) => (
@@ -68,7 +72,13 @@ export function GameMechanicsView() {
                   </div>
                 ))}
               </div>
-              <Chip>{combo.members.length} pièces</Chip>
+              <ul className="mt-2 space-y-0.5 text-xs">
+                {(getArtifactSet(combo.id)?.tiers ?? []).map((tier) => (
+                  <li key={tier.pieces} className="text-amber-100/85">
+                    <strong>{t("hero.artifactSetTier", { n: tier.pieces })}</strong> {formatArtifactBonus(tier.bonus, t)}
+                  </li>
+                ))}
+              </ul>
             </SubBlock>
           ))}
         </div>

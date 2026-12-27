@@ -430,6 +430,15 @@ export async function getGameWithRelations(supabase: SupabaseAdmin, id: string) 
   return getGameWithOptionalRelations(supabase, id, gameRelationsSelect);
 }
 
+/**
+ * Live state of a game without its map and journal, by far the heaviest parts:
+ * for server code that reloads the game many times in a row.
+ */
+export async function getGameStateWithRelations(supabase: SupabaseAdmin, id: string) {
+  return getGameWithOptionalRelations(supabase, id, (gates, reinforcements, createdBy) =>
+    gameSyncRelationsSelect(gates, reinforcements, createdBy, false));
+}
+
 export async function getGameSyncWithRelations(supabase: SupabaseAdmin, id: string) {
   return getGameWithOptionalRelations(supabase, id, gameSyncRelationsSelect);
 }
@@ -508,6 +517,7 @@ function gameSyncRelationsSelect(includeGates: boolean, includeReinforcementRequ
     winner_id,
     map_state,
     game_config,
+    is_ephemeral,
     updated_at,
     ${includeCreatedBy ? "created_by_user_id," : ""}
     game_players!game_players_game_id_fkey(

@@ -10,6 +10,7 @@ import {
   type ArtifactDefinition,
   type ArtifactStatsBonus,
 } from "@/lib/game/artifacts";
+import { ARTIFACT_SETS } from "@/lib/game/artifact-sets";
 import { CREATURE_GROUPS } from "@/lib/game/creature-catalog";
 import {
   CREATURE_BANK_DEFINITIONS,
@@ -160,12 +161,7 @@ const ARTIFACT_BONUS_LABELS: Record<keyof ArtifactStatsBonus, string> = {
   seaMovement: "Déplacement mer",
 };
 
-const ARTIFACT_COMBO_LABELS: Record<string, string> = {
-  armor_of_the_damned: "Parure du Damné",
-  power_of_the_dragon_father: "Héritage du Drake",
-  titans_thunder: "Furie du Colosse",
-  angelic_alliance: "Concorde Céleste",
-};
+const ARTIFACT_COMBO_LABELS: Record<string, string> = Object.fromEntries(ARTIFACT_SETS.map((set) => [set.id, set.name]));
 
 const ADVENTURE_BUILDING_DETAILS: Record<string, { label: string; description: string }> = {
   "adventure-observatory": {
@@ -308,7 +304,7 @@ ADVENTURE_BUILDING_DETAILS["adventure-tree-of-knowledge"] = {
 };
 ADVENTURE_BUILDING_DETAILS["adventure-seer-hut"] = {
   label: "Hutte d'érudit",
-  description: "Accorde 1000 XP et restaure un peu de mana.",
+  description: "Confie une quête et récompense celui qui l'accomplit.",
 };
 ADVENTURE_BUILDING_DETAILS["adventure-mermaid"] = {
   label: "Sirene",
@@ -519,7 +515,7 @@ const SPRITES_EN: Record<string, string> = {
   "Enseigne un sort de niveau 2 au héros.": "Teaches the hero a level 2 spell.",
   "Enseigne un sort de niveau 3 au héros.": "Teaches the hero a level 3 spell.",
   "Accorde 2000 XP contre 2000 Or.": "Grants 2000 XP for 2000 Gold.",
-  "Accorde 1000 XP et restaure un peu de mana.": "Grants 1000 XP and restores a little mana.",
+  "Confie une quête et récompense celui qui l'accomplit.": "Hands out a quest and rewards whoever completes it.",
   "Accorde +1 Chance au héros.": "Grants +1 Luck to the hero.",
   "Accorde +1 Moral au héros.": "Grants +1 Morale to the hero.",
   "Contient de l'Or et du Bois.": "Contains Gold and Wood.",

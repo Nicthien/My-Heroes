@@ -1,7 +1,8 @@
-import { getGameWithRelations, type SupabaseAdmin } from "@/lib/supabase/game-db";
+import { getGameStateWithRelations, type SupabaseAdmin } from "@/lib/supabase/game-db";
 import { computePlayerScore, scorableFromDbPlayer, type DbScorablePlayer } from "@/lib/game/score";
 import { evaluateVictory, normalizeVictoryCondition, type VictoryContenderSnapshot } from "@/lib/game/victory";
 import type { VictoryConditionType } from "@/lib/game/types";
+import { recordCampaignVictory } from "./campaign";
 import { recordRoundScoreSnapshots } from "./scoreHistory";
 
 type LifecycleStack = { unitType?: string; count?: number };
@@ -26,7 +27,7 @@ type LifecycleTurn = {
 };
 
 export async function evaluateGameLifecycle(supabase: SupabaseAdmin, gameId: string) {
-  const game = await getGameWithRelations(supabase, gameId);
+  const game = await getGameStateWithRelations(supabase, gameId);
   if (!game || game.status !== "ACTIVE") {
     return { status: game?.status ?? null, winnerId: game?.winnerId ?? null };
   }
@@ -69,6 +70,7 @@ export async function evaluateGameLifecycle(supabase: SupabaseAdmin, gameId: str
     roundComplete: isRoundComplete(contenders, turnNumber, turns),
   });
   if (outcome.type === "completed") {
+    await recordCampaignVictory(supabase, game.gameConfig, sourcePlayers.find((player) => player.id === outcome.winnerId)?.userId, turnNumber);
     return finalizeGame(supabase, gameId, sourcePlayers, outcome.winnerId, turnNumber, Boolean(game.isEphemeral));
   }
 

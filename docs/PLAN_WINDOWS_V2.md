@@ -92,8 +92,8 @@ Sans Electron ni installateur : un script démarre les briques, puis le build Ne
 - [x] Nom d'utilisateur avec espace, accent ou autre alphabet.
 - [ ] Essai sur un Windows vierge.
 - [x] Licences des composants réunies dans le dossier `licences` du jeu.
-- [ ] Décider de la signature. Sans signature, Windows peut afficher un avertissement.
-- [ ] Décider des conditions données aux joueurs : `LICENSE` interdit aujourd'hui toute utilisation.
+- [x] Signature : la 1.5.0 est publiée sans. Windows peut afficher un avertissement.
+- [x] Conditions données aux joueurs : jouer et redistribuer l'installateur, gratuitement (`LICENSE`).
 
 **Terminé quand** l'installation, la mise à jour et la reprise d'une partie passent sur ce PC vierge.
 
@@ -126,7 +126,7 @@ Sans Electron ni installateur : un script démarre les briques, puis le build Ne
 ### 5. Publier, puis fermer OVH
 
 - [ ] Publier l'installateur sur GitHub.
-- [ ] Prévenir les joueurs et proposer l'export de ce qui doit être gardé.
+- [ ] Prévenir les joueurs, deux semaines avant l'arrêt, et proposer l'export de ce qui doit être gardé.
 - [ ] Vérifier ce que le serveur héberge d'autre avant toute résiliation.
 - [ ] Arrêter My Heroes, garder la sauvegarde, puis supprimer après un délai de sécurité.
 

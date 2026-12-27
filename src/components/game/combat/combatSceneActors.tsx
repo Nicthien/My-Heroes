@@ -101,9 +101,9 @@ function HeroSceneSprite({ actor }: { actor: SceneHero }) {
         width={sheet.frameWidth * sheet.columns}
         height={sheet.frameHeight * HERO_DIRECTIONS.length}
         unoptimized
-        className="max-w-none select-none"
+        className="combat-hero-idle max-w-none select-none"
         draggable={false}
-        style={style}
+        style={{ ...style, "--hero-frame": `${HERO_DISPLAY_SIZE}px` } as CSSProperties}
       />
     </span>
   );

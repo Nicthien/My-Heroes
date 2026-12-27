@@ -22,6 +22,50 @@ export interface ChangelogRelease {
 // Newest first.
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.5.0",
+    date: "2026-12-27",
+    summary: "Application Windows, campagne solo, quêtes et héros plus variés.",
+    sections: [
+      {
+        category: "added",
+        items: [
+          "**Application Windows** — un installateur unique ; les parties et les sauvegardes restent sur le PC.",
+          "**Solo ou multijoueur** — le choix se fait en créant la partie. En solo elle commence tout de suite ; à plusieurs, la salle d'attente affiche le lien à envoyer.",
+          "**Campagne solo** — « La Couronne brisée », six missions à gagner dans l'ordre, avec un bonus de départ au choix.",
+          "**Quêtes** — les huttes d'érudit confient une quête et la récompensent. Le menu ouvre le journal des quêtes.",
+          "**Ensembles d'artefacts** — les quatre ensembles donnent un bonus dès deux pièces portées, puis d'autres paliers.",
+          "**Niveau de l'ordinateur** — Facile, Normal ou Difficile à la création de la partie.",
+          "**Spécialités des héros** — chaque spécialité a maintenant un effet en jeu.",
+          "**Apprentissage et Érudit** — plus d'expérience pour l'un, échange de sorts entre héros pour l'autre.",
+          "**Événements de semaine** — croissance, or, mines, mouvement ou mana, à partir de la deuxième semaine.",
+          "**Rappel de fin de tour** — le jeu prévient si un héros peut encore bouger.",
+          "**Sons de combat** — marche, vol, coup, tir, sort, mur touché et troupe vaincue ont chacun leur son.",
+        ],
+      },
+      {
+        category: "changed",
+        items: [
+          "**Carte vivante** — mer animée, moulins qui tournent, drapeaux au vent, torches et cristaux qui luisent, papillons, poissons et mouettes au large.",
+          "**Bâtiments habités** — duels dans l'arène, soldats au camp, mineurs, télescopes qui pivotent ; la mer tombe en cascade et la lave coule.",
+          "**Grandes cartes plus fluides** — seul ce qui est à l'écran est dessiné.",
+          "**Créatures animées** — celles de toutes les factions marchent, volent, frappent, tirent et tombent vraiment en combat.",
+          "**Combats plus lisibles** — les dégâts et les pertes s'affichent, avec neige, braises ou pollen selon le terrain.",
+          "**Tours de l'ordinateur plus rapides** — le jeu ne marque plus de pause que pour les actions visibles.",
+          "**Décors de combat** — le fond utilise les images de la carte, selon le terrain.",
+          "**Ordre de jeu en combat** — à vitesse égale, l'ordre est tiré à chaque tour.",
+        ],
+      },
+      {
+        category: "fixed",
+        items: [
+          "**Combat bloqué** — une troupe de l'ordinateur pouvait attendre sans fin son tour.",
+          "**Attaque au corps à corps** — son animation ne se jouait jamais.",
+          "**Déplacement en combat** — une troupe part tout de suite et ne passe plus sous les cases.",
+        ],
+      },
+    ],
+  },
+  {
     version: "1.4.1",
     date: "2026-08-17",
     summary: "Lecture du sitemap fiabilisée pour Google Search Console.",

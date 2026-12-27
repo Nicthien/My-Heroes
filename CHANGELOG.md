@@ -5,6 +5,79 @@ Toutes les modifications notables de **My Heroes** sont documentées dans ce fic
 Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/),
 et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+## [1.5.0] - 2026-12-27
+
+My Heroes s'installe sur Windows et se joue sans serveur, avec une campagne
+solo, des quêtes et des héros plus variés.
+
+### Ajouté
+
+- **Application Windows** — un installateur unique, sans rien d'autre à
+  installer. Les parties et les sauvegardes restent sur le PC.
+- **Solo ou multijoueur** — le choix se fait en créant la partie. En solo elle
+  commence tout de suite ; à plusieurs, la salle d'attente affiche le lien à
+  envoyer. À distance, il faut un réseau privé comme Tailscale.
+- **Campagne solo** — « La Couronne brisée », six missions à gagner dans
+  l'ordre, avec une histoire, un objectif propre à chacune et un bonus de
+  départ au choix. Bouton « Campagne » sur l'accueil.
+- **Quêtes** — les huttes d'érudit confient une quête (niveau, ressources,
+  artefact, monstre à vaincre ou mines) et la récompensent. Chaque joueur en a
+  une près de chez lui ; le menu ouvre le journal des quêtes.
+- **Ensembles d'artefacts** — les quatre ensembles donnent un bonus dès deux
+  pièces portées, puis d'autres paliers.
+- **Niveau de l'ordinateur** — Facile, Normal ou Difficile à la création de la
+  partie. En Difficile, l'ordinateur est plus agressif et reçoit 25 % de
+  revenus et de créatures en plus.
+- **Spécialités des héros** — chaque spécialité a maintenant un effet en jeu :
+  compétence d'un rang de plus, créatures renforcées, sort plus puissant et
+  connu dès le recrutement, ressource quotidienne ou baliste de départ.
+- **Apprentissage et Érudit** — Apprentissage donne 5, 10 ou 15 % d'expérience
+  en plus ; un Érudit échange des sorts avec le héros qu'il rencontre.
+- **Événements de semaine** — à partir de la deuxième semaine : croissance,
+  or, mines, mouvement ou mana, selon la semaine.
+- **Rappel de fin de tour** — le jeu prévient si un héros peut encore bouger ;
+  le rappel se désactive dans les options.
+- **Sons de combat** — marche, vol, coup, tir, sort, mur touché et troupe
+  vaincue ont chacun leur son.
+
+### Modifié
+
+- **Carte vivante** — la mer ondule et l'écume lèche les rives ; la roue des
+  moulins, la lame de la scierie et le vortex des portails tournent. Les
+  drapeaux claquent au vent, les torches et les fenêtres vacillent, les cristaux
+  et les runes luisent. Braises sur la lave, flocons sur la neige, lucioles au
+  marais, papillons dans les prés, poissons qui sautent, mouettes au large.
+- **Bords du monde et lave** — la mer tombe en cascade au bord de la carte ; la
+  lave coule entre ses plaques.
+- **Bâtiments habités** — duels dans l'arène, soldats au camp de mercenaires,
+  mineurs, promeneurs, télescopes qui pivotent ; chaque habitation a son
+  animation. Ces bâtiments sont plus grands sur la carte et gardent leurs
+  proportions.
+- **Grandes cartes plus fluides** — seul ce qui est à l'écran est dessiné. Sur
+  un PC lent, le jeu ne coupe plus les animations aussi vite.
+- **Créatures animées** — les créatures de toutes les factions marchent ou
+  volent, frappent ou tirent, encaissent et tombent vraiment en combat.
+- **Combats plus lisibles** — les dégâts et les pertes s'affichent ; neige,
+  braises, pollen ou poussière passent selon le terrain.
+- **Licence** — jouer et partager l'installateur est permis, gratuitement.
+- **Tours de l'ordinateur plus rapides** — le jeu ne marque plus de pause que
+  pour les actions visibles par un joueur, et recharge beaucoup moins de
+  données. Les décisions de l'ordinateur sont les mêmes.
+- **Décors de combat** — montagnes, arbres et ville du fond utilisent les
+  images de la carte, selon le terrain.
+- **Ordre de jeu en combat** — à vitesse égale, l'ordre est tiré à chaque tour ;
+  l'attaquant ne joue plus toujours en premier.
+
+### Corrigé
+
+- **Combat bloqué** — une troupe de l'ordinateur pouvait attendre sans fin son
+  tour, et le combat ne se terminait plus.
+- **Attaque au corps à corps** — son animation ne se jouait jamais.
+- **Déplacement en combat** — une troupe attendait plus d'une seconde avant de
+  partir, et pouvait passer sous les cases.
+
 ## [1.4.1] - 2026-08-17
 
 Correctif de compatibilité du sitemap avec le processeur Google Search Console.

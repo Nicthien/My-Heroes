@@ -5,6 +5,7 @@ import AdminObserverPanel from "@/components/game/admin/AdminObserverPanel";
 import HUD from "@/components/game/hud/HUD";
 import { AuthContext } from "@/lib/auth/client";
 import { gameRulesSeenKey, TUTORIAL_SEEN_KEY } from "@/components/game/hud/helpers";
+import { getWeekEvent } from "@/lib/game/week-events";
 import { useGameStore } from "@/lib/stores/gameStore";
 import { buildMockState, mockAuthValue } from "./mockState";
 
@@ -35,9 +36,33 @@ export default function DevHudPage() {
         }
       : mockState;
     useGameStore.getState().setAdminObserverMode(adminObserver);
+    // `?idle=1` leaves a hero with movement (end-turn reminder); `?week=2` shows a week event.
+    const idle = params.get("idle") === "1";
+    const week = params.get("week") === "2";
+    // `?campaign=<mission>` previews a campaign game; with `status=won`, its victory.
+    const won = params.get("status") === "won";
     useGameStore.getState().setGameState({
       ...gameState,
-      status: params.get("status") === "pending" ? "PENDING" : gameState.status,
+      ...(week
+        ? {
+            id: Array.from({ length: 50 }, (_, i) => `dev-game-${i}`).find((id) => getWeekEvent(id, 8) !== "calm") ?? gameState.id,
+            turnNumber: 8,
+            calendar: { ...gameState.calendar, dayNumber: 8, weekNumber: 2, weekOfMonth: 2, dayOfWeek: 1 },
+          }
+        : {}),
+      ...(idle
+        ? {
+            players: gameState.players.map((player, index) =>
+              index === 0
+                ? { ...player, heroes: player.heroes.map((hero, hi) => (hi === 0 ? { ...hero, movement: 900, maxMovement: 1560 } : hero)) }
+                : player,
+            ),
+          }
+        : {}),
+      campaignMissionId: params.get("campaign") ?? undefined,
+      ...(won ? { winnerId: "p1" } : {}),
+      maxPlayers: Number(params.get("seats")) || gameState.maxPlayers,
+      status: params.get("status") === "pending" ? "PENDING" : won ? "COMPLETED" : gameState.status,
     });
     useGameStore.getState().selectHero("h1");
     return () => {

@@ -6,6 +6,7 @@ import {
   victoryConditionLabel,
   victoryConditionRules,
 } from "@/lib/game/victory";
+import { campaignText, getCampaignMission } from "@/lib/game/campaign";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import type { TranslationKey } from "@/lib/i18n/translate";
 import { markGameRulesSeen } from "./helpers";
@@ -50,6 +51,7 @@ export function GameRulesPopup({ gameState, myPlayer, onDismiss }: GameRulesPopu
   const { t, locale } = useI18n();
 
   const condition = gameState.victoryCondition ?? { type: "DOMINATION" };
+  const mission = getCampaignMission(gameState.campaignMissionId);
   const icon = VICTORY_ICON[condition.type] ?? "⚔️";
   const objectiveTips = victoryConditionRules(condition, locale);
 
@@ -78,6 +80,13 @@ export function GameRulesPopup({ gameState, myPlayer, onDismiss }: GameRulesPopu
         </div>
 
         <div className="relative flex-1 overflow-y-auto px-6 py-5">
+          {mission && (
+            <div className="mb-4" data-testid="campaign-briefing">
+              <div className={`text-sm font-black uppercase tracking-[0.14em] ${goldText}`}>{campaignText(mission.title, locale)}</div>
+              <p className="mt-1 text-sm leading-relaxed text-amber-100/90">{campaignText(mission.briefing, locale)}</p>
+            </div>
+          )}
+
           {/* Objective */}
           <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-3">
             <div className="flex items-center gap-2 text-sm font-black uppercase tracking-[0.14em] text-amber-100">

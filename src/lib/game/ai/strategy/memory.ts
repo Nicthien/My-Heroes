@@ -1,6 +1,6 @@
 import type { SupabaseAdmin } from "@/lib/supabase/game-db";
 import type { AiGame, AiPlayer } from "../types";
-import { normalizeDifficulty } from "../context";
+import { normalizeDifficulty } from "../difficulty";
 import { calculateHeroPower, calculateStacksPower } from "../combat";
 import { AI_PERSONALITIES, type AiPersonality, rollAiPersonality } from "./personality";
 

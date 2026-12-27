@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchWithSupabaseAuth } from "@/lib/auth/client";
 import { rankPlayers } from "@/lib/game/score";
 import { playDefeatStinger, playVictoryFanfare } from "@/lib/audio/soundEffects";
+import { campaignText, getCampaignMission, getNextCampaignMission } from "@/lib/game/campaign";
 import { describeVictoryCondition } from "@/lib/game/victory";
 import type { GameState, Player } from "@/lib/game/types";
 import { CornerOrnaments, ParchmentBackground, goldText, ornateFramePolished } from "./theme";
@@ -101,6 +102,8 @@ export function GameOverScreen({ gameState, myPlayer, onLeave, onDismiss }: Game
     else playDefeatStinger();
   }, [iWon, isDraw, isObserver]);
 
+  const mission = getCampaignMission(gameState.campaignMissionId);
+
   const title = isDraw ? t("gameover.draw") : isObserver ? t("gameover.finished") : iWon ? t("gameover.victory") : t("gameover.defeat");
   const titleColor = isDraw || isObserver ? "text-amber-200" : iWon ? "text-emerald-300" : "text-red-300";
   const titleIcon = isDraw ? "🤝" : isObserver || iWon ? "🏆" : "💀";
@@ -125,6 +128,13 @@ export function GameOverScreen({ gameState, myPlayer, onLeave, onDismiss }: Game
         </div>
 
         <div className="relative flex-1 overflow-y-auto px-6 py-5">
+          {mission && !isObserver && (
+            <div className="mb-5 rounded-lg border border-amber-500/40 bg-amber-950/30 p-4 text-center" data-testid="campaign-epilogue">
+              <div className={`text-sm font-black uppercase tracking-[0.14em] ${goldText}`}>{campaignText(mission.title, locale)}</div>
+              <p className="mt-1 text-sm leading-relaxed text-amber-100/90">{iWon ? campaignText(mission.epilogue, locale) : t("campaign.retry")}</p>
+              {iWon && !getNextCampaignMission(mission.id) && <p className="mt-2 font-black text-emerald-300">{t("campaign.finished")}</p>}
+            </div>
+          )}
           <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_16rem]">
             {/* Progression chart */}
             <div className="rounded-lg border border-amber-700/40 bg-black/30 p-3">
@@ -182,7 +192,7 @@ export function GameOverScreen({ gameState, myPlayer, onLeave, onDismiss }: Game
             onClick={onLeave}
             className="rounded-md border border-amber-400/60 bg-gradient-to-b from-amber-600 to-amber-800 px-6 py-2 font-black uppercase tracking-wider text-amber-50 shadow-[inset_0_0_0_1px_rgba(252,211,77,0.3)] transition hover:from-amber-500 hover:to-amber-700"
           >
-            {t("gameover.backToMenu")}
+            {t(mission && !isObserver ? "campaign.continue" : "gameover.backToMenu")}
           </button>
         </div>
       </div>

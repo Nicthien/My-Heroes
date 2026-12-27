@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CombatBoardUnit, CombatEnvironment, GameState, PersistentCombat } from "@/lib/game/types";
 import { buildCombatEnvironment } from "@/lib/game/combat/environment";
 import { getCellKey, isGateEffectivelyOpen, isSiegeLandingBlocked } from "@/lib/game/combat/siege";
@@ -16,12 +16,16 @@ import {
 import { getAttackProfile, hasAdjacentEnemy } from "@/lib/game/combat/rules";
 import { getUnitRule } from "@/lib/game/units";
 import { playCombatDamageHit } from "@/lib/audio/combatAudio";
+import { playCombatMove, playMeleeSwing, playRangedShot, playStackDefeated } from "@/lib/audio/soundEffects";
+import { useCombatBoardSounds } from "./useCombatBoardSounds";
+import { useAmbientAnimations } from "@/lib/settings/useAmbientAnimations";
 import { GAME_CURSORS } from "@/lib/ui/cursors";
 import { BattlefieldScenery, IsoTile, SiegeMoatModel, TerrainModel } from "./battlefieldScenery";
 import { DamagePreviewPanel } from "./combatPanels";
 import { CombatSceneActors } from "./combatSceneActors";
 import { SiegeOverlay } from "./SiegeOverlay";
-import { UnitBadges, UnitModel } from "./battlefieldUnits";
+import { DamageNumber, UnitBadges, UnitModel } from "./battlefieldUnits";
+import { BattlefieldWeather } from "./BattlefieldWeather";
 import {
   DEFAULT_BATTLE_PAN_X,
   DEFAULT_BATTLE_PAN_Y,
@@ -37,6 +41,7 @@ import {
   UNIT_ATTACK_IMPACT_OFFSET_MS,
   UNIT_ATTACK_POST_PAUSE_MS,
   UNIT_ATTACK_PRE_PAUSE_MS,
+  UNIT_AFTERMATH_MS,
   UNIT_DAMAGE_ANIMATION_MS,
   UNIT_HEIGHT,
   UNIT_MOVE_TRANSITION_MS,
@@ -53,6 +58,8 @@ import {
   getUnitTitle,
 } from "./combatLayout";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+
+type UnitHit = { unit: CombatBoardUnit; damage: number; killed: number; fallen: boolean };
 
 type CombatHoverAction = "move" | "mêlée" | "ranged" | "rangedHampered";
 
@@ -152,6 +159,11 @@ export function IsoBattlefield({
   const terrain = combat.boardState.terrain ?? [];
   const [visualUnits, setVisualUnits] = useState<CombatBoardUnit[]>(units);
   const [damagedUnitIds, setDamagedUnitIds] = useState(() => new Set<string>());
+  // Row each moving stack left: it must stay in front of every tile it crosses.
+  const [movingFromRow, setMovingFromRow] = useState<ReadonlyMap<string, number>>(() => new Map());
+  // What the last blow left behind: numbers above the stacks hit, and stacks falling.
+  const [aftermath, setAftermath] = useState<{ key: number; hits: UnitHit[] }>({ key: 0, hits: [] });
+  const ambient = useAmbientAnimations();
   const [attackingUnit, setAttackingUnit] = useState<{ id: string; kind: "mêlée" | "ranged" } | null>(null);
   const [attackEffect, setAttackEffect] = useState<
     | { kind: "mêlée"; targetQ: number; targetR: number; key: number }
@@ -176,10 +188,16 @@ export function IsoBattlefield({
   const damageTimeoutsRef = useRef<number[]>([]);
   const revealDamageTimeoutsRef = useRef<number[]>([]);
   const attackTimeoutsRef = useRef<number[]>([]);
+  const moveTimeoutRef = useRef<number | undefined>(undefined);
+  const aftermathTimeoutRef = useRef<number | undefined>(undefined);
   const environment = useMemo(
     () => resolveBattlefieldEnvironment(combat, gameState),
     [combat, gameState]
   );
+  const besiegedTown = gameState.players
+    .flatMap((player) => player.towns)
+    .find((town) => town.position.x === combat.position.x && town.position.y === combat.position.y);
+  const townFaction = besiegedTown?.townType ?? besiegedTown?.faction;
   const effectiveCurrentUnitId = displayedCurrentUnitId ?? combat.currentUnitId;
   const currentUnit = units.find((unit) => unit.id === effectiveCurrentUnitId);
   const occupied = currentUnit ? getOccupiedCombatCells(units, currentUnit.id) : getOccupiedCombatCells(units);
@@ -191,6 +209,8 @@ export function IsoBattlefield({
   const preview = currentUnit && previewTarget && previewTarget.side !== currentUnit.side
     ? getDamagePreview(currentUnit, previewTarget, combat, gameState)
     : null;
+
+  useCombatBoardSounds(combat);
 
   const flashDamagedUnits = useCallback((unitIds: string[]) => {
     void playCombatDamageHit(0.55 + unitIds.length * 0.18);
@@ -219,6 +239,8 @@ export function IsoBattlefield({
       setDamagedUnitIds(new Set());
       setAttackingUnit(null);
       setAttackEffect(null);
+      setMovingFromRow(new Map());
+      setAftermath({ key: 0, hits: [] });
       return;
     }
 
@@ -255,12 +277,19 @@ export function IsoBattlefield({
     clearTimeouts(revealDamageTimeoutsRef);
     clearTimeouts(attackTimeoutsRef);
 
+    if (movedIds.length > 0) {
+      const mover = currentById.get(movedIds[0]);
+      const flying = mover ? (getUnitRule(mover.unitType).abilities ?? []).includes("flying") : false;
+      playCombatMove(flying, UNIT_MOVE_TRANSITION_MS);
+      setMovingFromRow(new Map(movedIds.map((id) => [id, previousById.get(id)?.r ?? 0])));
+      window.clearTimeout(moveTimeoutRef.current);
+      moveTimeoutRef.current = window.setTimeout(() => setMovingFromRow(new Map()), UNIT_MOVE_TRANSITION_MS);
+    }
+
     if (allDamagedIds.length === 0) {
-      // movedIds only — schedule a move-only reveal so visualUnits commits
-      // to the final state at the end of the CSS transition. (Not strictly
-      // necessary since positions already match, but keeps the flow uniform.)
-      const revealTimeout = window.setTimeout(() => setVisualUnits(units), UNIT_MOVE_TRANSITION_MS);
-      revealDamageTimeoutsRef.current.push(revealTimeout);
+      // Move only: the CSS transition starts from the old cell right away, in
+      // step with the walking animation and its sound.
+      setVisualUnits(units);
       return;
     }
 
@@ -320,7 +349,11 @@ export function IsoBattlefield({
                 targetR: enemyTarget.r,
                 key: effectKey,
               };
-        const effectTimeout = window.setTimeout(() => setAttackEffect(effect), impactDelay);
+        const effectTimeout = window.setTimeout(() => {
+          setAttackEffect(effect);
+          if (attackKind === "ranged") playRangedShot();
+          else playMeleeSwing();
+        }, impactDelay);
         attackTimeoutsRef.current.push(effectTimeout);
         const effectClearTimeout = window.setTimeout(
           () => setAttackEffect((prev) => (prev?.key === effectKey ? null : prev)),
@@ -333,9 +366,30 @@ export function IsoBattlefield({
     const damageDelay = attackKind
       ? attackStart + UNIT_ATTACK_ANIMATION_MS + UNIT_ATTACK_POST_PAUSE_MS
       : moveDelay;
+    const hits = allDamagedIds.flatMap((id): UnitHit[] => {
+      const before = previousById.get(id);
+      if (!before) return [];
+      const after = currentById.get(id);
+      const count = Math.max(0, after?.count ?? 0);
+      return [{
+        // Where the stack stands now, in case it also moved.
+        unit: { ...before, q: after?.q ?? before.q, r: after?.r ?? before.r },
+        damage: Math.max(0, before.health - Math.max(0, after?.health ?? 0)),
+        killed: Math.max(0, before.count - count),
+        fallen: before.count > 0 && count <= 0,
+      }];
+    });
     const revealTimeout = window.setTimeout(() => {
       setVisualUnits(units);
       flashDamagedUnits(allDamagedIds);
+      setAftermath((previous) => ({ key: previous.key + 1, hits }));
+      window.clearTimeout(aftermathTimeoutRef.current);
+      aftermathTimeoutRef.current = window.setTimeout(
+        () => setAftermath((previous) => ({ key: previous.key, hits: [] })),
+        UNIT_AFTERMATH_MS,
+      );
+      const wipedOut = allDamagedIds.some((id) => (currentById.get(id)?.count ?? 0) <= 0);
+      if (wipedOut) playStackDefeated();
     }, damageDelay);
     revealDamageTimeoutsRef.current.push(revealTimeout);
   }, [combat.id, combat.currentUnitId, flashDamagedUnits, units]);
@@ -345,6 +399,8 @@ export function IsoBattlefield({
       clearTimeouts(damageTimeoutsRef);
       clearTimeouts(revealDamageTimeoutsRef);
       clearTimeouts(attackTimeoutsRef);
+      window.clearTimeout(moveTimeoutRef.current);
+      window.clearTimeout(aftermathTimeoutRef.current);
     };
   }, []);
 
@@ -662,7 +718,9 @@ export function IsoBattlefield({
     }
   }
 
-  const unitModels = visualUnits.map((unit) => {
+  // A stack wiped out leaves the board through its fall, drawn from `aftermath`.
+  const standingUnits = visualUnits.filter((unit) => unit.count > 0);
+  const unitModels = standingUnits.map((unit) => {
     const { x, y } = getIsoPosition(unit.q, unit.r);
     const shotProfile = currentUnit
       ? getAttackProfile({
@@ -692,7 +750,7 @@ export function IsoBattlefield({
           top: y + UNIT_HEIGHT,
           width: TILE_WIDTH,
           height: TILE_HEIGHT + TILE_DEPTH,
-          zIndex: unit.r * 100 + 30,
+          zIndex: Math.max(unit.r, movingFromRow.get(unit.id) ?? 0) * 100 + 30,
           transition: getUnitMoveTransition(UNIT_MOVE_TRANSITION_MS),
           willChange: "left, top",
         }}
@@ -703,6 +761,7 @@ export function IsoBattlefield({
           attackable={attackable}
           damaged={damaged}
           attacking={attacking}
+          walking={movingFromRow.has(unit.id)}
           lifted
           depthScale={getDepthScale(unit.r)}
           ownerFaction={getUnitOwnerFaction(unit, gameState)}
@@ -719,7 +778,25 @@ export function IsoBattlefield({
   });
 
 
-  const unitBadges = visualUnits.map((unit) => {
+  const aftermathModels = aftermath.hits.map(({ unit, damage, killed, fallen }) => {
+    const { x, y } = getIsoPosition(unit.q, unit.r);
+    const cell = { left: x, top: y + UNIT_HEIGHT, width: TILE_WIDTH, height: TILE_HEIGHT + TILE_DEPTH };
+    return (
+      <Fragment key={`${aftermath.key}-${unit.id}`}>
+        {fallen && (
+          <span className="pointer-events-none absolute block" style={{ ...cell, zIndex: unit.r * 100 + 59 }}>
+            <UnitModel unit={{ ...unit, luckTriggered: false, moraleTriggered: undefined }} active={false} attackable={false} fallen lifted depthScale={getDepthScale(unit.r)} ownerFaction={getUnitOwnerFaction(unit, gameState)} />
+          </span>
+        )}
+        {damage > 0 && (
+          <span className="pointer-events-none absolute block overflow-visible" style={{ ...cell, zIndex: 20000 + unit.r }}>
+            <DamageNumber damage={damage} killed={killed} />
+          </span>
+        )}
+      </Fragment>
+    );
+  });
+  const unitBadges = standingUnits.map((unit) => {
     const { x, y } = getIsoPosition(unit.q, unit.r);
     const damaged = damagedUnitIds.has(unit.id);
 
@@ -744,6 +821,7 @@ export function IsoBattlefield({
   return (
     <div
       ref={viewportRef}
+      data-ambient={ambient}
       className="mobile-combat-board relative h-full min-h-[680px] w-full min-w-[860px] cursor-default overflow-hidden"
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
@@ -755,9 +833,10 @@ export function IsoBattlefield({
       onPointerCancel={handlePointerEnd}
       onContextMenu={(event) => event.preventDefault()}
     >
-      <BattlefieldScenery environment={environment} />
+      <BattlefieldScenery environment={environment} townFaction={townFaction} />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[68%] bg-[linear-gradient(180deg,rgba(55,66,55,0.08),rgba(35,34,27,0.72)_18%,rgba(22,22,18,0.92)_100%)]" />
       <div className="pointer-events-none absolute left-1/2 top-[58%] h-[520px] w-[1220px] -translate-x-1/2 -translate-y-1/2 bg-[radial-gradient(ellipse_at_center,rgba(86,79,58,0.55),rgba(41,42,35,0.5)_55%,transparent_75%)] blur-md" />
+      {ambient && <BattlefieldWeather theme={environment.theme} />}
       <div className="absolute left-4 top-4 z-30 flex flex-col gap-1">
         <button
           type="button"
@@ -807,6 +886,7 @@ export function IsoBattlefield({
         />
         {unitModels}
         {unitBadges}
+        {aftermathModels}
         {attackEffect && (() => {
           if (attackEffect.kind === "mêlée") {
             const { x, y } = getIsoPosition(attackEffect.targetQ, attackEffect.targetR);
@@ -822,7 +902,7 @@ export function IsoBattlefield({
                   zIndex: attackEffect.targetR * 100 + 60,
                 }}
               >
-                <span className="combat-mêlée-slash" />
+                <span className="combat-melee-slash" />
               </span>
             );
           }

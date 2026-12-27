@@ -78,6 +78,7 @@ const ACTION_CATEGORY: Record<string, string> = {
   EQUIP_ARTIFACT: "artifact",
   UNEQUIP_ARTIFACT: "artifact",
   TRANSFER_ARTIFACT: "artifact",
+  SCHOLAR_EXCHANGE: "magic",
   END_TURN: "turn",
   CANCEL_END_TURN: "turn",
 };
@@ -131,6 +132,7 @@ const ACTION_LABEL: Record<string, string> = {
   EQUIP_ARTIFACT: "équipe un artefact",
   UNEQUIP_ARTIFACT: "retire un artefact",
   TRANSFER_ARTIFACT: "transfère un artefact",
+  SCHOLAR_EXCHANGE: "échange des sorts entre deux héros",
   END_TURN: "termine son tour",
   CANCEL_END_TURN: "reprend son tour",
 };

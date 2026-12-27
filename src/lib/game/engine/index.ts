@@ -16,6 +16,8 @@ import { SURFACE_LEVEL, UNDERGROUND_LEVEL } from "../map-levels";
 import { RESOURCE_BUILDING_RULES, getFactionBuildingRule } from "../economy";
 import { getTownGoldProduction } from "../town-buildings";
 import { getUnitRule } from "../units";
+import { getScoutingBonus } from "../skills";
+import { withSpecialtySkills } from "../specialties";
 import { makeRng, randomSeed, type RNG } from "./rng";
 import { getTemplate, resolveTemplate, listTemplatesForPlayers, type MapTemplate } from "./template";
 import { buildZoneGrid, generateZoneTerrain } from "./zones";
@@ -1175,13 +1177,12 @@ export function getPlayerVisionCenters(player: { heroes: { position: Position }[
 
 export function computeExtraHeroScoutingTiles(
   map: GameMap,
-  heroes: Array<{ position: Position; skills?: Partial<Record<string, "basic" | "advanced" | "expert">> }>,
+  heroes: Array<{ position: Position; specialty?: string | null; skills?: Partial<Record<string, "basic" | "advanced" | "expert">> }>,
   baseRadius: number,
 ): Set<string> {
   const extra = new Set<string>();
   for (const hero of heroes) {
-    const lvl = hero.skills?.scouting;
-    const bonus = lvl === "expert" ? 3 : lvl === "advanced" ? 2 : lvl === "basic" ? 1 : 0;
+    const bonus = getScoutingBonus(withSpecialtySkills(hero.skills, hero.specialty));
     if (bonus <= 0) continue;
     for (const key of computeVisibleTiles(map, [hero.position], baseRadius + bonus)) extra.add(key);
   }

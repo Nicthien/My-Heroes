@@ -104,8 +104,10 @@ export function probeGpuRenderer(): GpuProbeResult | null {
 // actually feels regardless of whether the bottleneck is CPU or GPU.
 const SAMPLE_WINDOW = 120; // ~2s worth of frames at 60fps
 const MIN_SAMPLES = 60; // wait for a near-full window before reacting
-const DEGRADE_AVG_MS = 30; // sustained avg period > 30ms (~<33fps) → degrade
-const RECOVER_AVG_MS = 19; // sustained avg period < 19ms (~>52fps) → recover
+// The ambient effects are a small share of a frame: dropping them early only
+// left players of large maps with a still picture.
+const DEGRADE_AVG_MS = 75; // sustained avg period > 75ms (~<13fps) → degrade
+const RECOVER_AVG_MS = 55; // sustained avg period < 55ms (~>18fps) → recover
 const MAX_PLAUSIBLE_PERIOD_MS = 1000; // ignore tab-hidden / debugger pauses
 
 // Rolling monitor with hysteresis: the degrade/recover gap prevents flapping

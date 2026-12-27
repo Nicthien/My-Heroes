@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireCurrentUser } from "@/lib/auth";
+import { getGameCampaignMission } from "@/lib/game/campaign";
 import { isPlayableFaction } from "@/lib/game/playable-factions";
 import { GameMap } from "@/lib/game/types";
 import { createGamePlayerSetup, PLAYER_COLORS } from "@/lib/game/server/player-setup";
@@ -37,6 +38,9 @@ export async function POST(
 
   if (players.some((player) => player.userId === user.id)) {
     return NextResponse.json({ error: "Deja dans cette partie" }, { status: 400 });
+  }
+  if (getGameCampaignMission(game.gameConfig)) {
+    return NextResponse.json({ error: "Une mission de campagne se joue seul." }, { status: 403 });
   }
   if (game.status !== "PENDING") {
     return NextResponse.json({ error: "La partie a déjà commencé" }, { status: 400 });

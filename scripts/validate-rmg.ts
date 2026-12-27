@@ -53,7 +53,8 @@ interface NeutralZoneDensityMetric {
 }
 
 const sizes = [36, 72, 108];
-const playerCounts = [2, 3, 4, 5, 6];
+// RMG_PLAYERS=2,3 checks part of the suite, so that parts can run at the same time.
+const playerCounts = (process.env.RMG_PLAYERS ?? "2,3,4,5,6").split(",").map(Number);
 const fullRun = process.argv.includes("--full");
 const samplesPerTemplate = Number(process.env.RMG_SAMPLES ?? (fullRun ? 8 : 1));
 const seeds = Array.from({ length: samplesPerTemplate }, (_, index) => `RMG${String(index + 1).padStart(3, "0")}`);

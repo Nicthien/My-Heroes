@@ -325,8 +325,8 @@ export const ADVENTURE_BUILDING_RULES: Record<AdventureBuildingType, AdventureBu
   [AdventureBuildingType.SEER_HUT]: {
     type: AdventureBuildingType.SEER_HUT,
     label: "Hutte d'érudit",
-    description: "Accorde 1000 XP et restaure un peu de mana.",
-    visitMode: "once",
+    description: "Confie une quête et récompense celui qui l'accomplit.",
+    visitMode: "once_per_player",
     preferredTerrain: [TerrainType.GRASS, TerrainType.FOREST, TerrainType.SWAMP],
     rarity: 0.55,
   },
@@ -445,6 +445,7 @@ const ONCE_PER_PLAYER_SUBTYPES = new Set<string>([
   AdventureBuildingType.CARTOGRAPHER,
   AdventureBuildingType.OBELISK,
   AdventureBuildingType.REDWOOD_OBSERVATORY,
+  AdventureBuildingType.SEER_HUT,
 ]);
 
 export function getAdventureBuildingExhaustion(ctx: AdventureBuildingExhaustionContext): { exhausted: boolean; reason?: string } {

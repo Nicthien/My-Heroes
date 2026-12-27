@@ -41,6 +41,8 @@ export const UNIT_ATTACK_PRE_PAUSE_MS = 120;
 export const UNIT_ATTACK_POST_PAUSE_MS = 80;
 export const UNIT_ATTACK_IMPACT_OFFSET_MS = 280;
 export const UNIT_DAMAGE_ANIMATION_MS = 520;
+/** Damage numbers and falling stacks; may overlap the next action. */
+export const UNIT_AFTERMATH_MS = 1300;
 export const AUTOMATED_COMBAT_THINK_DELAY_MS = 350;
 export const COMBAT_ACTION_SETTLE_BUFFER_MS = 140;
 

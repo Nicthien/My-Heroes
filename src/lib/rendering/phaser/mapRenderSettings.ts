@@ -5,15 +5,8 @@ export const MIN_CAMERA_ZOOM = 0.65;
 export const MAX_CAMERA_ZOOM = 1.85;
 export const CAMERA_ZOOM_STEP = 1.15;
 
-// Terrain animation (water/lava ripples)
-export const TERRAIN_ANIMATION_INTERVAL_MS = 120;
-export const WATER_ANIMATION_INTERVAL_MS = 560;
-export const WATERFALL_ANIMATION_INTERVAL_MS = 260;
+// Terrain
 export const TERRAIN_EFFECT_VIEW_PADDING = 96;
-export const TERRAIN_ANIMATION_FRAME_COUNT = 6;
-export const TERRAIN_TEXTURE_WIDTH = 80;
-export const TERRAIN_TEXTURE_HEIGHT = 56;
-export const LAVA_TEXTURE_PREFIX = "my-heroes-lava";
 // L maps (108×108) are now the largest size (XL is hidden), so detailed .webp
 // terrain textures cover every selectable size. This also disables the procedural
 // `drawTileTexture` grass fallback, which only runs when a top texture is absent.

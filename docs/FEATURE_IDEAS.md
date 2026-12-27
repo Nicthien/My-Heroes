@@ -10,14 +10,14 @@ Legend: 🟢 low · 🟡 medium · 🔴 high (effort) — impact noted separatel
 
 ## 🗺️ Exploration / adventure
 
-### Seer's Huts & quests
-- **Impact:** high · **Effort:** 🟡
-- Adventure objects (`MapObject.type === "adventure_building"`) that hand out a
-  quest — kill a target monster, deliver an artifact, reach hero level X — for a
-  reward (resources / artifact / XP).
-- **Hooks:** reuses the adventure-building placement rules and the reward paths.
-  Likely needs a small quest-state field on the player/hero and a new
-  `GameAction` for turning in a quest.
+### Seer's Huts & quests ✅ done
+- See `src/lib/game/quests.ts` (rules) and `src/lib/game/server/quests.ts`.
+
+### Solo campaign ✅ done
+- Missions are data in `src/lib/game/campaign.ts`; add one there.
+
+### Artifact sets ✅ done
+- See `src/lib/game/artifact-sets.ts`.
 
 ### Treasure chests, Pandora's boxes, witch huts
 - **Impact:** medium · **Effort:** 🟢
@@ -71,17 +71,13 @@ Legend: 🟢 low · 🟡 medium · 🔴 high (effort) — impact noted separatel
 - **Hooks:** `game_action_logs` already records actions — the data exists, so
   this mostly leverages what's built. Standalone, high "wow" factor.
 
-### Weekly events ("The astrologers proclaim…")
-- **Impact:** medium · **Effort:** 🟢
-- Random weekly modifiers (creature growth +, plague week, resource week).
-- **Hooks:** turn/week tracking; small amount of code, lots of flavour.
+### Weekly events ✅ done
+- See `src/lib/game/week-events.ts`. Applies to towns, not external dwellings.
 
 ---
 
 ## Top recommendations
 1. **Game replay** — leverages `game_action_logs`, self-contained, high impact.
-2. **Seer's Huts / quests** — durable exploration depth.
-3. **Weekly events** — small effort, strong flavour.
 
 ---
 

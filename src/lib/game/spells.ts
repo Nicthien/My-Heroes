@@ -1,4 +1,5 @@
 import { getIntelligencePercent, type HeroSkills } from "@/lib/game/skills";
+import { withSpecialtySkills } from "@/lib/game/specialties";
 
 export type SpellSchool = "air" | "earth" | "fire" | "water" | "all";
 export type SpellContext = "combat" | "adventure";
@@ -185,12 +186,13 @@ type ManaHeroInput = {
   stats?: { knowledge?: number };
   knowledge?: number;
   skills?: HeroSkills | null;
+  specialty?: string | null;
 };
 
 export function getHeroMaxMana(hero: ManaHeroInput) {
   const knowledge = Number(hero.stats?.knowledge ?? hero.knowledge ?? 0);
   // Intelligence raises the spell-point ceiling above the base knowledge × 10.
-  const intelligencePercent = getIntelligencePercent(hero.skills);
+  const intelligencePercent = getIntelligencePercent(withSpecialtySkills(hero.skills, hero.specialty));
   return Math.max(0, Math.floor(knowledge * 10 * (1 + intelligencePercent / 100)));
 }
 

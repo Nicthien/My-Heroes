@@ -301,6 +301,8 @@ async function login(page: Page) {
 
 async function createSmallGame(page: Page, wizardAlreadyOpen = false, gameName = `Gameplay E2E ${Date.now()}`) {
   if (!wizardAlreadyOpen) await page.getByRole("button", { name: "Nouvelle partie" }).click();
+  const multiplayer = page.getByTestId("game-mode-multi");
+  if (await multiplayer.isVisible().catch(() => false)) await multiplayer.click();
   const nextButton = page.getByRole("button", { name: "Suivant", exact: true });
   if (await nextButton.isVisible().catch(() => false)) await nextButton.click();
   await page.getByLabel("Nom").fill(gameName);
@@ -381,7 +383,16 @@ async function moveHeroThroughActionApi(page: Page) {
 }
 
 async function endTurn(page: Page) {
+  // The button label alone proves nothing: wait for the server to end the turn.
+  const ended = page.waitForResponse(
+    (response) => response.request().postData()?.includes("END_TURN") === true,
+    { timeout: 60_000 },
+  );
   await page.getByTestId("end-turn").click();
+  // Heroes with movement left trigger a reminder first.
+  const reminder = page.getByTestId("end-turn-reminder-confirm");
+  if (await reminder.waitFor({ timeout: 1500 }).then(() => true, () => false)) await reminder.click();
+  expect((await ended).ok()).toBe(true);
   await expect(page.getByText(/Tour terminé|À vous|Fin du tour|Fin tour/).first()).toBeVisible({ timeout: 20_000 });
 }
 

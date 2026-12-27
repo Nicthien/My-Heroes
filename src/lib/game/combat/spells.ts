@@ -2,6 +2,7 @@ import { getCreature } from "@/lib/game/creature-catalog";
 import { calculateSpellDamage, getSpell, type SpellDefinition, type SpellSchool } from "@/lib/game/spells";
 import { CombatBoardUnit, CombatSide, CombatTerrainFeature, UnitType } from "@/lib/game/types";
 import { canRegenerateHealth, getUnitRule } from "@/lib/game/units";
+import { getSpellSpecialtyPower } from "@/lib/game/specialties";
 import { applyDamageToStack } from "./rules";
 import { COMBAT_BASE_ROWS, COMBAT_COLS, COMBAT_ROWS, getHexDistance, getHexNeighbors, isInsideCombatCell, isTerrainBlocked } from "./movement";
 import {
@@ -20,6 +21,10 @@ export interface CombatSpellCaster {
   side: CombatSide;
   spellPower: number;
   skills?: Partial<Record<string, "basic" | "advanced" | "expert">>;
+  specialty?: string | null;
+  level?: number | null;
+  /** Extra school ranks for the spell being cast (set from the specialty). */
+  masteryBonus?: number;
 }
 
 export interface CombatSpellAction {
@@ -89,7 +94,13 @@ function schoolSkillKey(school: SpellSchool): string | undefined {
 function masteryIndex(caster: CombatSpellCaster, spell: SpellDefinition): number {
   const key = schoolSkillKey(spell.school);
   const lvl = key ? skillLevel(caster.skills, key) : 0;
-  return Math.max(0, Math.min(2, lvl - 1));
+  return Math.max(0, Math.min(2, Math.max(0, lvl - 1) + (caster.masteryBonus ?? 0)));
+}
+
+/** A hero casts its specialty spell with more power and one more mastery rank. */
+export function applySpellSpecialty(caster: CombatSpellCaster, spell: SpellDefinition): CombatSpellCaster {
+  const power = getSpellSpecialtyPower(caster.specialty, caster.level, spell);
+  return power > 0 ? { ...caster, spellPower: caster.spellPower + power, masteryBonus: 1 } : caster;
 }
 
 function effectDuration(caster: CombatSpellCaster, spell: SpellDefinition): number {
@@ -113,8 +124,9 @@ export function executeCombatSpell(params: {
     return { ok: false, error: "Sort de combat invalide" };
   }
 
-  if (spell.damage) return executeDamageSpell(spell, params);
-  return executeEffectSpell(spell, params);
+  const specialized = { ...params, caster: applySpellSpecialty(params.caster, spell) };
+  if (spell.damage) return executeDamageSpell(spell, specialized);
+  return executeEffectSpell(spell, specialized);
 }
 
 // ---------------------------------------------------------------------------

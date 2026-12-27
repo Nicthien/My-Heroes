@@ -19,6 +19,7 @@ function toSnapshotArmies(units: CombatBoardUnit[]): UnitStack[] {
       health: unit.health,
       maxHealth: unit.maxHealth,
       position: unit.position,
+      specialtyBonus: unit.specialtyBonus,
     }));
 }
 

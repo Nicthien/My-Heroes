@@ -1,3 +1,4 @@
+import { orderByInitiative } from "./initiative";
 import { CombatBoardUnit, CombatEnvironment, CombatSide, CombatSideStatsSnapshot, CombatSummary, CombatTerrainFeature, Faction, Hero, UnitStack, UnitType } from "../types";
 import { canRegenerateHealth, getUnitRule } from "../units";
 import { autoResolveCombat, applyLossesToArmies } from "./autoResolve";
@@ -22,6 +23,7 @@ import {
   type ManualCombatActionType,
 } from "./rules";
 import { clampLuck } from "./luck";
+import { getCreatureSpecialtyBonus, withSpecialtySkills } from "../specialties";
 import { assignMoraleToBoard, refreshMoraleForRound, rollMorale, type MoraleContext } from "./morale";
 import {
   applyMoatToUnit,
@@ -60,6 +62,8 @@ export interface CombatParticipantSnapshot {
   luck?: number;
   /** Owner's faction, used to stamp the King's faction group on the board. */
   faction?: Faction | string | null;
+  specialty?: string | null;
+  level?: number | null;
   armies: UnitStack[];
 }
 
@@ -73,8 +77,8 @@ export function createCombatBoard(
   const defenderAdvance = Math.max(0, Math.min(3, options.tacticsAdvance?.defender ?? 0));
   const rowCount = getInitialCombatRows(attacker.armies.length, defender.armies.length);
   const terrain = createCombatTerrain(rowCount, options.environment);
-  addUnits(units, attacker.armies, "attacker", attacker.playerId, attacker.heroId ?? (attacker.playerId ? attacker.id : null), attacker.participantId ?? null, getInitialColumns("attacker", attackerAdvance), 1, rowCount, terrain, attacker.luck, attacker.faction);
-  addUnits(units, defender.armies, "defender", defender.playerId, defender.heroId ?? (defender.playerId ? defender.id : null), defender.participantId ?? null, getInitialColumns("defender", defenderAdvance), 1, rowCount, terrain, defender.luck, defender.faction);
+  addUnits(units, attacker.armies, "attacker", attacker.playerId, attacker.heroId ?? (attacker.playerId ? attacker.id : null), attacker.participantId ?? null, getInitialColumns("attacker", attackerAdvance), 1, rowCount, terrain, attacker.luck, attacker.faction, attacker);
+  addUnits(units, defender.armies, "defender", defender.playerId, defender.heroId ?? (defender.playerId ? defender.id : null), defender.participantId ?? null, getInitialColumns("defender", defenderAdvance), 1, rowCount, terrain, defender.luck, defender.faction, defender);
   assignMoraleToBoard(units, buildMoraleContext({ attacker, defender, environment: options.environment }));
   const turnQueue = buildTurnQueue(units, 1);
   const initialUnits = cloneCombatUnits(units);
@@ -127,7 +131,8 @@ function addUnits(
   rowCount = COMBAT_BASE_ROWS,
   terrain: CombatTerrainFeature[] = [],
   luck = 0,
-  faction: Faction | string | null = null
+  faction: Faction | string | null = null,
+  owner: { specialty?: string | null; level?: number | null } = {}
 ) {
   const preferredRows = Array.from({ length: rowCount }, (_, row) => row);
   armies.filter((army) => army.count > 0).forEach((army, index) => {
@@ -138,6 +143,7 @@ function addUnits(
     const count = Math.max(0, Number(army.count ?? 0));
     const maxHealth = rule.health;
     const health = Math.max(0, Math.min(Number(army.health ?? count * maxHealth), count * maxHealth));
+    const specialtyBonus = getCreatureSpecialtyBonus(owner.specialty, owner.level, army.unitType);
     units.push({
       ...army,
       count,
@@ -161,6 +167,7 @@ function addUnits(
       waited: false,
       luck: clampLuck(luck),
       luckTriggered: false,
+      ...(specialtyBonus > 0 ? { specialtyBonus } : {}),
       // The King isn't a catalog creature: stamp its owner's faction so morale and
       // native-terrain logic treat it as that faction, not the Pikeman fallback.
       ...(army.unitType === UnitType.KING && faction ? { factionGroup: String(faction) } : {}),
@@ -178,11 +185,13 @@ export function addReinforcementUnits(params: {
   participantId: string;
   joinsRound: number;
   faction?: Faction | string | null;
+  specialty?: string | null;
+  level?: number | null;
   moraleContext?: MoraleContext;
 }) {
   const q = params.side === "attacker" ? 0 : COMBAT_COLS - 1;
   const rowCount = getReinforcementCombatRows(params.units, params.armies.length, q, params.terrain ?? []);
-  addUnits(params.units, params.armies, params.side, params.ownerPlayerId, params.heroId, params.participantId, [q], params.joinsRound, rowCount, params.terrain ?? [], getHeroLuckForSide(params.side, params.moraleContext), params.faction ?? null);
+  addUnits(params.units, params.armies, params.side, params.ownerPlayerId, params.heroId, params.participantId, [q], params.joinsRound, rowCount, params.terrain ?? [], getHeroLuckForSide(params.side, params.moraleContext), params.faction ?? null, params);
   assignMoraleToBoard(params.units, params.moraleContext ?? {});
 }
 
@@ -237,11 +246,11 @@ function findFreeRow(units: CombatBoardUnit[], q: number, preferredRow: number, 
 }
 
 export function buildTurnQueue(units: CombatBoardUnit[], round = 1) {
-  return [...units]
+  const ready = units
     .map(normalizeCombatUnit)
     .filter((unit) => unit.count > 0 && (unit.joinsRound ?? 1) <= round)
-    .sort((a, b) => b.speed - a.speed || (a.side === "attacker" ? -1 : 1) - (b.side === "attacker" ? -1 : 1) || a.position - b.position)
-    .map((unit) => unit.id);
+    .sort((a, b) => a.position - b.position);
+  return orderByInitiative(ready, round).map((unit) => unit.id);
 }
 
 export function executeManualCombatAction(params: {
@@ -783,7 +792,9 @@ export function heroToParticipant(hero: Hero, playerId: string): CombatParticipa
     defense: hero.stats.defense,
     morale: hero.stats.morale,
     luck: hero.stats.luck,
-    skills: hero.skills,
+    skills: withSpecialtySkills(hero.skills, hero.specialty),
+    specialty: hero.specialty,
+    level: hero.level,
     armies: hero.armies,
   };
 }

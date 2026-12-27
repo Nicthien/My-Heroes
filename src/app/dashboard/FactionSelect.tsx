@@ -8,7 +8,7 @@ import { PLAYABLE_FACTIONS, normalizePlayableFaction } from "@/lib/game/playable
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { pickLocale } from "@/lib/i18n/localized";
 import { localizedUnitLabel } from "@/lib/i18n/gameLabels";
-import { localizedSpecialty } from "@/lib/game/heroes-i18n";
+import { localizedSpecialty, specialtyDescription } from "@/lib/game/heroes-i18n";
 
 const PIXELATED: React.CSSProperties = { imageRendering: "pixelated" };
 const PLAYABLE_FACTION_SET = new Set<string>(PLAYABLE_FACTIONS);
@@ -161,6 +161,7 @@ function FactionDetail({ faction }: { faction: string }) {
             <div className="min-w-0">
               <div className="text-sm font-bold text-amber-100">{showcase.hero.name}</div>
               <div className="text-[11px] uppercase tracking-wider text-amber-200/60">{localizedSpecialty(showcase.hero.specialty, locale)}</div>
+              <div className="text-[11px] leading-snug text-amber-200/60">{specialtyDescription(showcase.hero.specialty, 1, locale)}</div>
             </div>
           </div>
         </div>

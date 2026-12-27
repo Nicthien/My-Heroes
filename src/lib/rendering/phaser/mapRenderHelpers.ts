@@ -5,7 +5,6 @@ import { MAP_SPRITES, TERRAIN_TOP_TEXTURES, type TerrainTopTexture } from "@/lib
 import { TILE_HEIGHT, TILE_WIDTH, cartToIso } from "@/lib/rendering/phaser/iso";
 import { TERRAIN_EFFECT_VIEW_PADDING } from "@/lib/rendering/phaser/mapRenderSettings";
 import { hashTile } from "@/lib/rendering/phaser/pointMath";
-import type { LavaTileEffect } from "@/lib/rendering/phaser/terrainAnimation";
 
 export type BrickWallOrientation = "NW_SE" | "NE_SW" | "N_S" | "E_W";
 
@@ -80,18 +79,6 @@ export function getBrickWallVectors(orientation: BrickWallOrientation): { dir: P
     default:
       return { dir: { x: 26, y: 13 }, normal: { x: -10, y: 5 } };
   }
-}
-
-export function isTerrainEffectInView(
-  effect: LavaTileEffect,
-  view: Phaser.Geom.Rectangle
-) {
-  return (
-    effect.x >= view.x - TERRAIN_EFFECT_VIEW_PADDING &&
-    effect.x <= view.x + view.width + TERRAIN_EFFECT_VIEW_PADDING &&
-    effect.y >= view.y - TERRAIN_EFFECT_VIEW_PADDING &&
-    effect.y <= view.y + view.height + TERRAIN_EFFECT_VIEW_PADDING
-  );
 }
 
 export function isSpritePointInView(x: number, y: number, view: Phaser.Geom.Rectangle) {

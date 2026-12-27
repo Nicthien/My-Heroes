@@ -32,8 +32,12 @@ function armyPower(units: CombatBoardUnit[], side: "attacker" | "defender"): num
   return units.filter((u) => u.side === side).reduce((sum, u) => sum + getUnitRule(u.unitType).power * u.count, 0);
 }
 
+let fightId = 0;
+
 function simulate(makeArmy: () => CombatBoardUnit[]) {
-  let units = makeArmy();
+  // Speed ties are drawn from the unit ids: give every fight its own.
+  fightId += 1;
+  let units = makeArmy().map((item) => ({ ...item, id: `${fightId}-${item.id}` }));
   const startA = armyPower(units, "attacker");
   const startD = armyPower(units, "defender");
   let round = 1;
@@ -103,6 +107,15 @@ runMatchup("Symmetric (30 pike + 15 archer each)", () => [
   unit("d-arch", "defender", UnitType.ARCHER, 15, 12, 4),
   unit("d-cav", "defender", UnitType.SWORDSMAN, 12, 11, 6),
 ], 25);
+
+// Shooters trade at full range from the first turn: the side that shoots first must not
+// be the same every round (the attacker used to win about 80 % of these).
+runMatchup("Symmetric shooters (30 archer + 20 pike each)", () => [
+  unit("a-arch", "attacker", UnitType.ARCHER, 30, 0, 2),
+  unit("a-pike", "attacker", UnitType.PIKEMAN, 20, 0, 6),
+  unit("d-arch", "defender", UnitType.ARCHER, 30, 12, 2),
+  unit("d-pike", "defender", UnitType.PIKEMAN, 20, 12, 6),
+], 60);
 
 // Advantage: attacker ~1.6x → should win most and keep a meaningful army.
 runMatchup("Attacker advantage (~1.6x)", () => [

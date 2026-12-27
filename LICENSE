@@ -8,8 +8,20 @@ utilisation de tout ou partie du code, des assets ou de la documentation, sous
 quelque forme et par quelque moyen que ce soit, est interdite sans
 l'autorisation écrite préalable et expresse du titulaire des droits.
 
-Aucune licence, expresse ou implicite, n'est accordée par la mise à disposition
-de ce code.
+Par exception, le titulaire autorise gratuitement toute personne à :
+
+  1. installer et utiliser, à des fins personnelles et non commerciales, les
+     versions compilées de My Heroes qu'il publie, y compris pour héberger des
+     parties avec d'autres joueurs ;
+  2. redistribuer gratuitement l'installateur officiel, complet et non modifié,
+     accompagné de la présente licence.
+
+Cette autorisation ne porte ni sur le code source, ni sur les assets pris
+séparément. Les composants tiers fournis avec le jeu restent soumis à leurs
+propres licences.
+
+Aucune autre licence, expresse ou implicite, n'est accordée par la mise à
+disposition de ce code.
 
 CE LOGICIEL EST FOURNI "EN L'ÉTAT", SANS GARANTIE D'AUCUNE SORTE, EXPRESSE OU
 IMPLICITE, Y COMPRIS MAIS SANS S'Y LIMITER LES GARANTIES DE QUALITÉ MARCHANDE,
@@ -22,4 +34,17 @@ This software and its source code ("My Heroes") are the exclusive property of
 Nicolas Thiennet. All rights reserved. No part of this software may be
 reproduced, distributed, modified, publicly performed, or used in any form or
 by any means without the prior express written permission of the copyright
-holder. No license, express or implied, is granted.
+holder, except as follows.
+
+The copyright holder grants everyone, free of charge, permission to:
+
+  1. install and use, for personal and non-commercial purposes, the compiled
+     versions of My Heroes that the copyright holder publishes, including to
+     host games with other players;
+  2. redistribute, free of charge, the official installer, complete and
+     unmodified, together with this license.
+
+This permission covers neither the source code nor the assets taken separately.
+Third-party components shipped with the game remain under their own licenses.
+
+No other license, express or implied, is granted.

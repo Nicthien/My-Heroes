@@ -1,6 +1,6 @@
 {
   "name": "my-heroes",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "private": true,
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -33,6 +33,8 @@
     "validate:text-encoding": "node scripts/validate-text-encoding.mjs",
     "validate:rmg": "tsx scripts/validate-rmg.ts",
     "validate:rmg:full": "tsx scripts/validate-rmg.ts --full",
+    "validate:specialties": "tsx scripts/validate-specialties.ts",
+    "validate:quests": "tsx scripts/validate-quests.ts",
     "validate:ai": "tsx scripts/validate-ai.ts",
     "calibrate:ai": "tsx scripts/calibrate-ai.ts",
     "calibrate:combat": "tsx scripts/calibrate-combat.ts",

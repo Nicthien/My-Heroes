@@ -28,6 +28,7 @@ const DEV_PAGES: DevPage[] = [
   { path: "/dev/admin-dashboard", expect: { selector: "[data-testid='admin-dashboard-tabs']", description: "Tabbed admin dashboard" } },
   { path: "/dev/sprites",      expect: { selector: "body",   description: "Sprite gallery body" } },
   { path: "/dev/map-showcase", expect: { selector: "body",   description: "Map showcase body" } },
+  { path: "/dev/map-showcase?dwellings=1", expect: { selector: "body", description: "Dwellings and creature banks gallery body" } },
   { path: "/dev/map-showcase?size=S", expect: { selector: "body", description: "Generated Phaser map showcase body" } },
   { path: "/dev/map-showcase?size=S&fog=partial", expect: { selector: "body", description: "Generated Phaser partial fog map showcase body" } },
   { path: "/dev/map-showcase?night=1", expect: { selector: "body", description: "Night-mode map showcase body" } },
@@ -122,9 +123,11 @@ test.describe("Smoke — /dev/* preview pages render without errors", () => {
 
   test("combat town preview renders siege sprites", async ({ page }) => {
     await page.goto("/dev/combat", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: "Ville" }).click();
-
-    await expect(page.getByTestId("siege-overlay")).toBeAttached();
+    // A click made before React is ready is lost: repeat it until the board changes.
+    await expect(async () => {
+      await page.getByRole("button", { name: "Ville" }).click();
+      await expect(page.getByTestId("siege-overlay")).toBeAttached({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
     await expect(page.locator('img[src*="/assets/sprites/map/wall-rampart-cube.png"]').first()).toBeVisible();
     await expect(page.locator('img[src*="/assets/sprites/map/gate-N-S.webp"]').first()).toBeVisible();
     await expect(page.locator('img[src*="/assets/sprites/siege/tower-castle-"]').first()).toBeVisible();
@@ -198,19 +201,98 @@ test.describe("Smoke — /dev/* preview pages render without errors", () => {
 
   test("combat naval preview floors the deck with ship planking", async ({ page }) => {
     await page.goto("/dev/combat", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: "Naval" }).click();
-
     // The naval theme is a fight on a ship's deck: every battle tile is floored
     // with the wooden deck planking texture, not the sandy coast textures.
-    const deckTileCount = await page.evaluate(() =>
-      Array.from(document.querySelectorAll<HTMLElement>("span"))
-        .filter((span) => window.getComputedStyle(span).backgroundImage.includes("terrain/deck/deck-"))
-        .length
-    );
-    expect(deckTileCount).toBeGreaterThan(0);
+    // A click made before React is ready is lost: repeat it until the board changes.
+    await expect(async () => {
+      await page.getByRole("button", { name: "Naval" }).click();
+      const deckTileCount = await page.evaluate(() =>
+        Array.from(document.querySelectorAll<HTMLElement>("span"))
+          .filter((span) => window.getComputedStyle(span).backgroundImage.includes("terrain/deck/deck-"))
+          .length
+      );
+      expect(deckTileCount).toBeGreaterThan(0);
+    }).toPass({ timeout: 15_000 });
     await expect(page.locator('img[src*="naval-"]')).toHaveCount(2);
     await expect(page.locator('img[src*="boulder-cluster.webp"]')).toHaveCount(0);
     await expect(page.locator('img[src*="grass-bramble-mound.webp"]')).toHaveCount(0);
+  });
+
+  test("combat scenery uses the map sprites of the terrain", async ({ page }) => {
+    await page.goto("/dev/combat?theme=snow", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('img[src*="massif-mountain-snowcap"]').first()).toBeVisible();
+    await expect(page.locator('img[src*="snow-pine-grove"]').first()).toBeVisible();
+    await expect(page.locator('img[src*="grass-oak-copse"]')).toHaveCount(0);
+  });
+
+  test("combat troops strike and vanish, and never slip under the tiles", async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto("/dev/combat", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("battlefield-weather")).toHaveAttribute("data-weather", "pollen");
+    // Every short-lived step is recorded: they would be missed by polling.
+    await page.evaluate(() => {
+      const seen = new Set<string>();
+      (window as unknown as { seen: Set<string> }).seen = seen;
+      const steps = ["combat-unit-attack-melee-defender", "combat-melee-slash", "combat-unit-lie-and-fade", "combat-damage-rise"];
+      document.addEventListener("animationstart", (event) => {
+        if (steps.includes(event.animationName)) seen.add(event.animationName);
+      });
+    });
+    // The acting stack goes up two rows: it must stay in front of the
+    // tiles it crosses, including those of the row it leaves.
+    const mover = page.getByTestId("combat-unit-def-11").locator("..");
+    const depth = () => mover.evaluate((element) => Number(getComputedStyle(element).zIndex));
+    const before = await depth();
+    await page.getByRole("button", { name: "Assaut", exact: true }).click();
+    await page.waitForTimeout(300);
+    expect(await depth()).toBeGreaterThanOrEqual(before);
+    const steps = ["combat-damage-rise", "combat-melee-slash", "combat-unit-attack-melee-defender", "combat-unit-lie-and-fade"];
+    const allSeen = (timeout: number) => expect.poll(
+      () => page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen].sort()),
+      { timeout },
+    ).toEqual(steps);
+    // The slash lasts 0.4 s: a busy machine may skip it, so the assault is played again.
+    await allSeen(8_000).catch(async () => {
+      await page.getByRole("button", { name: "Milieu", exact: true }).click();
+      await page.waitForTimeout(2_500);
+      await page.getByRole("button", { name: "Assaut", exact: true }).click();
+      await allSeen(15_000);
+    });
+    // Nothing is left of the fall afterwards.
+    await expect(page.locator(".combat-unit-fallen")).toHaveCount(0);
+    await expect(page.getByTestId("combat-damage-number")).toHaveCount(0);
+  });
+
+  for (const { unit, poses } of [
+    { unit: "swordsman", poses: ["attack", "combat-sheet-attack", "combat-sheet-fall", "combat-sheet-frames", "fall", "hurt", "idle", "walk"] },
+    { unit: "archer", poses: ["combat-sheet-fall", "combat-sheet-frames", "combat-sheet-shoot", "fall", "hurt", "idle", "shoot", "walk"] },
+  ]) test(`a drawn ${unit} plays all its movements`, async ({ page }) => {
+    // The duel loops: a slow machine may miss a blow the first time round.
+    test.setTimeout(60_000);
+    await page.addInitScript(() => {
+      const poses = new Set<string>();
+      (window as unknown as { poses: Set<string> }).poses = poses;
+      new MutationObserver(() => {
+        document.querySelectorAll<HTMLElement>(".combat-sheet").forEach((sheet) => poses.add(sheet.dataset.pose ?? ""));
+      }).observe(document, { childList: true, subtree: true });
+      document.addEventListener("animationstart", ({ animationName }) => {
+        if (animationName.startsWith("combat-sheet-")) poses.add(animationName);
+      });
+    });
+    await page.goto(`/dev/combat?duel=${unit}`, { waitUntil: "domcontentloaded" });
+    await expect.poll(
+      () => page.evaluate(() => [...(window as unknown as { poses: Set<string> }).poses].sort()),
+      { timeout: 45_000 },
+    ).toEqual(poses);
+  });
+
+  test("combat stays still when animations are turned off", async ({ page }) => {
+    await page.addInitScript(() => window.localStorage.setItem("my-heroes:display:animations-enabled", "false"));
+    await page.goto("/dev/combat", { waitUntil: "domcontentloaded" });
+    const tree = page.locator(".combat-tree-sway").first();
+    await expect(tree).toBeAttached();
+    expect(await tree.evaluate((element) => getComputedStyle(element).animationName)).toBe("none");
+    await expect(page.getByTestId("battlefield-weather")).toHaveCount(0);
   });
 
   test("pending HUD lobby panel is centered", async ({ page }) => {
@@ -229,6 +311,91 @@ test.describe("Smoke — /dev/* preview pages render without errors", () => {
     expect(Math.abs(panelCenterY - 360)).toBeLessThanOrEqual(8);
   });
 
+  test("the waiting room gives the invitation link in the Windows app", async ({ page, baseURL }) => {
+    const link = "http://192.168.1.20:47600/invitation/ABC";
+    let open = false;
+    await page.addInitScript((key) => {
+      let config: object = {};
+      Object.defineProperty(window, key, { get: () => ({ ...config, localMode: true }), set: (value) => { config = value; } });
+    }, "__MYHEROES_CONFIG__");
+    await page.route("**/local/friends**", (route) => {
+      if (route.request().url().endsWith("/open")) open = true;
+      return route.fulfill({ json: { open, links: open ? [{ kind: "local", name: "Wi-Fi", url: link }] : [] }, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" } });
+    });
+    await page.goto(new URL("/dev/hud?status=pending&seats=4", baseURL!.replace("localhost", "127.0.0.1")).href, { waitUntil: "domcontentloaded" });
+    const invite = page.getByTestId("lobby-invite");
+    await invite.getByRole("button", { name: "Inviter des amis" }).click();
+    await expect(invite.getByTestId("friends-link-local")).toHaveValue(link);
+    await expect(page.getByTestId("start-game")).toBeInViewport();
+  });
+
+  for (const mode of ["solo", "multi"] as const) {
+    test(`a new ${mode} game asks for the mode first`, async ({ page, baseURL }) => {
+      const calls: string[] = [];
+      await page.addInitScript((key) => {
+        let config: object = {};
+        Object.defineProperty(window, key, { get: () => ({ ...config, localMode: true }), set: (value) => { config = value; } });
+      }, "__MYHEROES_CONFIG__");
+      await page.addInitScript(() => window.localStorage.setItem("my-heroes:dashboard:perf-warning-dismissed", "true"));
+      await page.route("**/api/games**", (route) => {
+        const request = route.request();
+        if (request.method() !== "POST") return route.fulfill({ json: [] });
+        calls.push(new URL(request.url()).pathname);
+        return route.fulfill({ status: 201, json: { id: "new-game" } });
+      });
+      await page.route("**/api/games/new-game/start", (route) => {
+        calls.push("/api/games/new-game/start");
+        return route.fulfill({ json: {} });
+      });
+      await page.route("**/local/friends**", (route) => {
+        if (route.request().method() === "POST") calls.push(new URL(route.request().url()).pathname);
+        return route.fulfill({ json: { open: true, links: [] }, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" } });
+      });
+      await page.goto(new URL("/dev/dashboard", baseURL!.replace("localhost", "127.0.0.1")).href, { waitUntil: "domcontentloaded" });
+      await expect(page.getByRole("button", { name: "Rejoindre un ami" })).toBeVisible();
+      await page.getByRole("button", { name: "Nouvelle partie" }).click();
+      await page.getByTestId(`game-mode-${mode}`).click();
+      await page.getByRole("button", { name: "Suivant", exact: true }).click();
+      await expect(page.getByLabel(mode === "solo" ? "Adversaires" : "Joueurs max")).toBeVisible();
+      await page.getByTestId("create-game-submit").click();
+      await page.waitForURL("**/game/new-game");
+      expect(calls).toEqual(["/api/games", mode === "solo" ? "/api/games/new-game/start" : "/local/friends/open"]);
+    });
+  }
+
+  test("ending the turn warns about heroes that can still move", async ({ page }) => {
+    await page.goto("/dev/hud?idle=1", { waitUntil: "domcontentloaded" });
+    await page.getByTestId("end-turn").click();
+    const reminder = page.getByTestId("end-turn-reminder");
+    await expect(reminder).toBeVisible();
+    await expect(reminder.getByText("Leon")).toBeVisible();
+    await page.getByTestId("end-turn-reminder-cancel").click();
+    await expect(reminder).toHaveCount(0);
+
+    // The option turns the reminder off for good.
+    await page.getByTestId("game-menu-button").click();
+    await page.getByTestId("menu-options").click();
+    await page.getByTestId("options-tab-display").click();
+    await page.getByLabel(/Prévenir avant la fin du tour/).uncheck();
+    expect(await page.evaluate(() => window.localStorage.getItem("my-heroes:gameplay:end-turn-reminder"))).toBe("false");
+  });
+
+  test("week event is shown next to the calendar", async ({ page }) => {
+    await page.goto("/dev/hud?week=2", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("week-event")).toBeVisible();
+  });
+
+  test("a Scholar can exchange spells in the meeting dialog", async ({ page }) => {
+    let body: Record<string, unknown> | null = null;
+    await page.route("**/api/games/*/action", async (route) => {
+      body = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({ json: { success: true } });
+    });
+    await page.goto("/dev/hero-meet", { waitUntil: "domcontentloaded" });
+    await page.getByTestId("scholar-exchange").click();
+    await expect.poll(() => body?.type).toBe("SCHOLAR_EXCHANGE");
+  });
+
   test("start-of-game rules popup shows the objective and can be dismissed", async ({ page }) => {
     await page.goto("/dev/hud?rules=1", { waitUntil: "domcontentloaded" });
 
@@ -240,6 +407,60 @@ test.describe("Smoke — /dev/* preview pages render without errors", () => {
 
     await page.getByTestId("game-rules-dismiss").click();
     await expect(page.getByTestId("game-rules-popup")).toHaveCount(0);
+  });
+
+  test("quest journal lists the goals and tells which one is reached", async ({ page }) => {
+    await page.goto("/dev/hud", { waitUntil: "domcontentloaded" });
+    await page.getByTestId("game-menu-button").click();
+    await page.getByTestId("menu-quests").click();
+    const log = page.getByTestId("quest-log");
+    await expect(log.getByText(/niveau 8/i)).toBeVisible();
+    await expect(log.getByText("Objectif atteint : retournez voir l'érudit")).toHaveCount(1);
+    await expect(log.getByText("Accomplie")).toHaveCount(1);
+    await expect(log.getByText(/undefined|NaN/)).toHaveCount(0);
+    await log.getByRole("button", { name: "Voir la hutte" }).first().click();
+    await expect(log).toHaveCount(0);
+  });
+
+  test("campaign game shows its briefing, then its epilogue", async ({ page }) => {
+    await page.goto("/dev/hud?rules=1&campaign=oath", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("campaign-briefing")).toContainText("Le serment");
+
+    await page.goto("/dev/hud?campaign=oath&status=won", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("campaign-epilogue")).toContainText("Oskar s'enfuit");
+    await expect(page.getByRole("button", { name: "Continuer la campagne" })).toBeVisible();
+  });
+
+  test("campaign dialog unlocks missions in order and starts one with its bonus", async ({ page }) => {
+    let created: Record<string, unknown> | null = null;
+    let started = false;
+    // Shown on machines without a graphics card, over the buttons.
+    await page.addInitScript(() => window.localStorage.setItem("my-heroes:dashboard:perf-warning-dismissed", "true"));
+    await page.route("**/api/campaign", (route) =>
+      route.fulfill({ json: { completed: [{ missionId: "oath", bestTurn: 12 }], running: {} } }));
+    await page.route("**/api/games", async (route) => {
+      if (route.request().method() !== "POST") return route.fulfill({ json: [] });
+      created = route.request().postDataJSON() as Record<string, unknown>;
+      return route.fulfill({ json: { id: "campaign-game" } });
+    });
+    await page.route("**/api/games/campaign-game/start", async (route) => {
+      started = true;
+      await route.fulfill({ json: { success: true } });
+    });
+
+    await page.goto("/dev/dashboard", { waitUntil: "domcontentloaded" });
+    await expect(async () => {
+      if (!(await page.getByTestId("campaign-dialog").isVisible())) await page.getByTestId("open-campaign").click({ timeout: 1_000 });
+      await expect(page.getByTestId("campaign-dialog")).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
+    const dialog = page.getByTestId("campaign-dialog");
+    await expect(dialog.getByText("Gagnée au tour 12")).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "La cité libre" })).toBeVisible();
+    await expect(page.getByTestId("campaign-mission-war-chest")).toBeDisabled();
+    await dialog.getByRole("radio").nth(1).click();
+    await page.getByTestId("campaign-play").click();
+    await expect.poll(() => started).toBe(true);
+    expect(created).toMatchObject({ campaignMission: "free-city", campaignBonus: "resources" });
   });
 
   test("guided tutorial steps through the HUD and opens the hero panel", async ({ page }) => {
@@ -794,19 +1015,25 @@ test.describe("Smoke — /guide encyclopedia pages render without errors", () =>
 
   test("spell grimoire filters by school", async ({ page }) => {
     await page.goto("/guide/sorts", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: "Feu", exact: true }).click();
+    // A water spell should be filtered out once "Feu" is selected. A click made
+    // before React is ready is lost: repeat it until the list changes.
+    await expect(async () => {
+      await page.getByRole("button", { name: "Feu", exact: true }).click();
+      await expect(page.getByRole("cell", { name: "Bouclier d'air" })).toHaveCount(0, { timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
     await expect(page.getByRole("cell", { name: "Boule de feu" })).toBeVisible();
-    // A water spell should be filtered out once "Feu" is selected.
-    await expect(page.getByRole("cell", { name: "Bouclier d'air" })).toHaveCount(0);
   });
 
   test("wiki search returns matching entries", async ({ page }) => {
     await page.goto("/guide/recherche", { waitUntil: "domcontentloaded" });
     const searchbox = page.getByRole("searchbox");
-    await searchbox.fill("dragon");
-    await expect(searchbox).toHaveValue("dragon");
     const dragonLinks = page.getByRole("link").filter({ hasText: /dragon/i });
-    await expect.poll(() => dragonLinks.count(), { timeout: 15_000 }).toBeGreaterThan(0);
+    // Text typed before React is ready is ignored: type again until results appear.
+    await expect(async () => {
+      await searchbox.fill("");
+      await searchbox.fill("dragon");
+      await expect(dragonLinks.first()).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
     await expect(dragonLinks.first()).toBeVisible();
   });
 

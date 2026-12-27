@@ -6,6 +6,8 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import { DevPerformancePanel, useDevPerformanceStats } from "@/components/game/hud/DevPerformancePanel";
 import GameMapComponent from "@/components/game/map/GameMap";
 import { AuthContext } from "@/lib/auth/client";
+import { isCreatureBankType } from "@/lib/game/creature-banks";
+import { MAP_SPRITES } from "@/lib/rendering/phaser/assets";
 import { generateMap } from "@/lib/game/engine";
 import { applyWorldEdge } from "@/lib/game/engine/world-edge";
 import { EXTERNAL_DWELLING_TYPE, getExternalDwellingLabel } from "@/lib/game/external-dwellings";
@@ -100,6 +102,7 @@ function DevMapShowcaseContent() {
   const perfSize = parsePerfMapSize(searchParams.get("size"));
   const perfFogMode = parsePerfFogMode(searchParams.get("fog"));
   const night = searchParams.get("night") === "1";
+  const dwellings = searchParams.get("dwellings") === "1";
   const devPerformanceStats = useDevPerformanceStats(Boolean(perfSize));
   const modeLabel = perfSize
     ? t("devpage.mapShowcase.perfLabel", {
@@ -111,7 +114,7 @@ function DevMapShowcaseContent() {
 
   useEffect(() => {
     const store = useGameStore.getState();
-    const nextState = perfSize ? buildGeneratedPerfState(perfSize, perfFogMode) : buildShowcaseState(night);
+    const nextState = perfSize ? buildGeneratedPerfState(perfSize, perfFogMode) : dwellings ? buildDwellingState() : buildShowcaseState(night);
     store.setAdminObserverMode(false);
     store.setDevRevealMap(!perfSize || perfFogMode !== "partial");
     store.setActiveCombat(null);
@@ -124,11 +127,11 @@ function DevMapShowcaseContent() {
         window.setTimeout(() => useGameStore.getState().setDevRevealMap(false), 0);
       }
     } else {
-      store.focusTile(23, 23);
+      store.focusTile(dwellings ? 15 : 23, dwellings ? 15 : 23);
     }
 
     return () => useGameStore.getState().resetGame();
-  }, [night, perfFogMode, perfSize]);
+  }, [dwellings, night, perfFogMode, perfSize]);
 
   return (
     <AuthContext.Provider value={mockAuthValue}>
@@ -292,6 +295,24 @@ function buildShowcaseState(night = false): GameState {
     neutralArmies: [],
     gates,
   };
+}
+
+// `?dwellings=1`: every external dwelling and creature bank side by side.
+function buildDwellingState(): GameState {
+  const state = buildShowcaseState();
+  const tiles = Array.from({ length: HEIGHT }, (_, y) => Array.from({ length: WIDTH }, (_, x) => makeTile(x, y, TerrainType.GRASS, 0)));
+  const map: GameMap = { ...state.map, tiles };
+  const objects = [
+    ...Object.keys(MAP_SPRITES.externalDwellings).map((unit) => ({ subtype: EXTERNAL_DWELLING_TYPE, targetId: unit })),
+    ...Object.keys(MAP_SPRITES.adventureBuildings).filter(isCreatureBankType).map((bank) => ({ subtype: bank, targetId: undefined })),
+  ];
+  objects.forEach(({ subtype, targetId }, index) => {
+    placeObject(map, 5 + (index % 10) * 2, 5 + Math.floor(index / 10) * 2, {
+      type: "adventure_building", id: `gallery-${index}`, subtype, targetId, name: targetId ?? subtype,
+    }, false);
+  });
+  const players = state.players.map((player) => ({ ...player, heroes: [], towns: [], resourceBuildings: [] }));
+  return { ...state, id: "dev-dwelling-showcase", map, players, gates: [], activeCombats: [] };
 }
 
 function buildGeneratedPerfState(size: PerfMapSize, fogMode: PerfFogMode): GameState {

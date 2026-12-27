@@ -11,6 +11,17 @@ export function drawDiamondPath(graphics: Phaser.GameObjects.Graphics, x: number
   graphics.closePath();
 }
 
+// Two plain triangles: Phaser redoes the triangulation of a path at every frame.
+export function fillQuad(graphics: Phaser.GameObjects.Graphics, a: Position, b: Position, c: Position, d: Position) {
+  graphics.fillTriangle(a.x, a.y, b.x, b.y, c.x, c.y);
+  graphics.fillTriangle(a.x, a.y, c.x, c.y, d.x, d.y);
+}
+
+export function fillDiamond(graphics: Phaser.GameObjects.Graphics, x: number, y: number) {
+  graphics.fillTriangle(x - TILE_WIDTH / 2, y, x, y - TILE_HEIGHT / 2, x + TILE_WIDTH / 2, y);
+  graphics.fillTriangle(x - TILE_WIDTH / 2, y, x + TILE_WIDTH / 2, y, x, y + TILE_HEIGHT / 2);
+}
+
 export function lerpPoint(from: Position, to: Position, amount: number): Position {
   return {
     x: Phaser.Math.Linear(from.x, to.x, amount),

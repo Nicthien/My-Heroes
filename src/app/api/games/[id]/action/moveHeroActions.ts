@@ -18,7 +18,7 @@ import { applyHeroExperienceGain } from "@/lib/game/server/level-up";
 import { AdventureBuildingType, Faction, GameMap, MapObject, Position, TerrainType, UnitType } from "@/lib/game/types";
 import { getArmyNativeTerrain } from "@/lib/game/native-terrain";
 import type {
-  HeroStatKey,
+  AdventureBuildingChoice,
   MinimalBuilding,
   MinimalGate,
   MinimalHero,
@@ -114,7 +114,7 @@ export type MoveHeroHelpers = {
     object: MapObject;
     position: Position;
     explored: Set<string>;
-    choice?: HeroStatKey | "gold" | "experience";
+    choice?: AdventureBuildingChoice["value"];
   }) => Promise<MoveInteraction>;
 };
 
@@ -250,7 +250,7 @@ export async function handleMoveHeroAction({
   );
   const heroScouting = computeExtraHeroScoutingTiles(
     mapData,
-    movedHeroes.filter((h) => normalizeMapLevel(h.mapLevel) === heroMapLevel).map((h) => ({ position: { x: h.x, y: h.y }, skills: ((h as unknown as { skills?: Partial<Record<string, "basic" | "advanced" | "expert">> }).skills) })),
+    movedHeroes.filter((h) => normalizeMapLevel(h.mapLevel) === heroMapLevel).map((h) => ({ position: { x: h.x, y: h.y }, specialty: h.specialty, skills: ((h as unknown as { skills?: Partial<Record<string, "basic" | "advanced" | "expert">> }).skills) })),
     5
   );
   const explored = new Set<string>(gamePlayer.exploredTiles ?? []);

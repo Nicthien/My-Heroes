@@ -2,11 +2,14 @@ import { NextResponse } from "next/server";
 import { BuildingType, Faction, HeroClass, type Resources } from "@/lib/game/types";
 import { countSkillLevels, generateSkillChoices, sanitizePendingSkillEntry, type HeroSkills, type SkillId } from "@/lib/game/skills";
 import { getBlacksmithMachines, WAR_MACHINE_COST, type WarMachineKey } from "@/lib/game/war-machines-shop";
-import type { MinimalPlayer, SupabaseAdminClient } from "./types";
+import { getScholarLessons, getScholarSpellLevel } from "@/lib/game/scholar";
+import { isHeroInActiveCombat } from "@/lib/game/combat/active-heroes";
+import type { MinimalHero, MinimalPlayer, MinimalTown, SupabaseAdminClient } from "./types";
 
 type ActionRecord = Record<string, unknown>;
 
 type SkillActionHelpers = {
+  canHeroesMeet: (hero: MinimalHero, otherHero: MinimalHero, towns: MinimalTown[]) => boolean;
   logPlayerAction: (
     supabase: SupabaseAdminClient,
     game: { turnNumber?: unknown; mapState?: unknown },
@@ -23,7 +26,7 @@ type SkillActionHelpers = {
 
 type HandleSkillActionParams = {
   supabase: SupabaseAdminClient;
-  game: { turnNumber?: unknown; mapState?: unknown };
+  game: { turnNumber?: unknown; mapState?: unknown; combats?: Parameters<typeof isHeroInActiveCombat>[0] };
   gameId: string;
   gamePlayer: MinimalPlayer;
   action: ActionRecord;
@@ -99,6 +102,35 @@ export async function handleSkillAction({
     await helpers.logPlayerAction(supabase, game, gameId, gamePlayer, action);
 
     return NextResponse.json({ success: true, skill: choice, level: next });
+  }
+
+  if (action.type === "SCHOLAR_EXCHANGE") {
+    const hero = gamePlayer.heroes.find((item) => item.id === action.heroId);
+    const other = gamePlayer.heroes.find((item) => item.id === action.otherHeroId);
+    if (!hero || !other || hero.id === other.id) return NextResponse.json({ error: "Héros invalide" }, { status: 400 });
+    if (isHeroInActiveCombat(game.combats, hero.id) || isHeroInActiveCombat(game.combats, other.id)) {
+      return NextResponse.json({ error: "Ce héros est déjà engagé dans un combat." }, { status: 400 });
+    }
+    if (!helpers.canHeroesMeet(hero, other, gamePlayer.towns)) {
+      return NextResponse.json({ error: "Les héros doivent être adjacents ou dans le même château" }, { status: 400 });
+    }
+    if (getScholarSpellLevel(hero, other) === 0) {
+      return NextResponse.json({ error: "Aucun de ces héros n'est Érudit" }, { status: 400 });
+    }
+    const lessons = [
+      { student: hero, spells: getScholarLessons(hero, other) },
+      { student: other, spells: getScholarLessons(other, hero) },
+    ].filter((lesson) => lesson.spells.length > 0);
+    if (lessons.length === 0) return NextResponse.json({ error: "Aucun sort à échanger" }, { status: 400 });
+    for (const { student, spells } of lessons) {
+      const { error } = await supabase
+        .from("heroes")
+        .update({ has_spell_book: true, known_spells: [...(student.knownSpellIds ?? []), ...spells] })
+        .eq("id", student.id);
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    await helpers.logPlayerAction(supabase, game, gameId, gamePlayer, action);
+    return NextResponse.json({ success: true });
   }
 
   if (action.type === "BUY_WAR_MACHINE") {

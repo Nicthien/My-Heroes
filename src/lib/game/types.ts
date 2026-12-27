@@ -342,6 +342,8 @@ export interface UnitStack {
   health: number;
   maxHealth: number;
   position: number;
+  /** Combat only: attack and defense granted by the owner hero's creature specialty. */
+  specialtyBonus?: number;
 }
 
 export interface Hero {
@@ -612,6 +614,8 @@ export interface AdventureBuildingState {
   signaledLighthouses?: Record<string, string[]>;
   mysticalGardenVisits?: Record<string, string>;
   weeklyAdventureVisits?: Record<string, string>;
+  /** Seer's Hut quests, by player then by hut. Other players' logs are not sent. */
+  quests?: import("./quests").QuestLogs;
 }
 
 export interface NeutralArmy {
@@ -938,6 +942,7 @@ export type GameAction =
   | { type: "TRANSFER_HERO_TO_HERO"; fromHeroId: string; toHeroId: string; unitType: UnitType; count: number }
   | { type: "EQUIP_ARTIFACT"; heroId: string; artifactId: string; slot?: HeroArtifactSlot }
   | { type: "UNEQUIP_ARTIFACT"; heroId: string; slot: HeroArtifactSlot }
+  | { type: "SCHOLAR_EXCHANGE"; heroId: string; otherHeroId: string }
   | { type: "TRANSFER_ARTIFACT"; fromHeroId: string; toHeroId: string; artifactId: string }
   | { type: "RECRUIT_HERO"; townId: string; templateId: string }
   | { type: "BUILD"; townId: string; building: BuildingType }
@@ -996,6 +1001,8 @@ export interface GameState {
   currentTurnStartedAt?: string | null;
   winnerId?: string;
   victoryCondition?: VictoryCondition;
+  /** Set when the game is a mission of the solo campaign. */
+  campaignMissionId?: string;
   activeCombats?: PersistentCombat[];
   neutralArmies?: NeutralArmy[];
   gates?: Gate[];

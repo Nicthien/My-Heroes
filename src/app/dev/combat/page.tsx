@@ -13,6 +13,7 @@ import { getUnitRule } from "@/lib/game/units";
 import { useGameStore } from "@/lib/stores/gameStore";
 import {
   CombatBoardUnit,
+  CombatEnvironment,
   Faction,
   GameState,
   HeroClass,
@@ -25,7 +26,7 @@ import {
 
 const MOCK_USER_ID = "dev-user";
 type CombatPreviewScenario = "hero" | "naval" | "mine" | "town" | "adventure";
-type CombatPreviewPhase = "start" | "tactics" | "mid" | "end" | "death" | "truce" | "truceAcked";
+type CombatPreviewPhase = "start" | "tactics" | "mid" | "strike" | "end" | "death" | "truce" | "truceAcked";
 
 const COMBAT_PREVIEW_SCENARIOS: Array<{ id: CombatPreviewScenario; labelKey: TranslationKey }> = [
   { id: "hero", labelKey: "devpage.combat.scenario.hero" },
@@ -38,6 +39,7 @@ const COMBAT_PREVIEW_PHASES: Array<{ id: CombatPreviewPhase; labelKey: Translati
   { id: "start", labelKey: "devpage.combat.phase.start" },
   { id: "tactics", labelKey: "devpage.combat.phase.tactics" },
   { id: "mid", labelKey: "devpage.combat.phase.mid" },
+  { id: "strike", labelKey: "devpage.combat.phase.strike" },
   { id: "end", labelKey: "devpage.combat.phase.end" },
   { id: "death", labelKey: "devpage.combat.phase.death" },
   { id: "truce", labelKey: "devpage.combat.phase.truce" },
@@ -341,7 +343,7 @@ function buildMockState(scenario: CombatPreviewScenario, phase: CombatPreviewPha
     round: 1,
     position: { x: 4, y: 4 },
     boardState: {
-      units: previewUnits,
+      units: phase === "strike" ? strikeFrontRank(previewUnits, currentUnitId) : previewUnits,
       environment: buildCombatEnvironment(gameState.map, { x: 4, y: 4 }),
       terrain,
       ...(siegeFortifications ? { siege: siegeFortifications } : {}),
@@ -368,8 +370,49 @@ function buildMockState(scenario: CombatPreviewScenario, phase: CombatPreviewPha
   return { gameState: { ...gameState, activeCombats: [combat] }, combat };
 }
 
+/** The acting stack crosses the board and wipes out an enemy: from "mid", plays march, blow and fall. */
+function strikeFrontRank(units: CombatBoardUnit[], actorId: string | null): CombatBoardUnit[] {
+  const actor = units.find((unit) => unit.id === actorId);
+  const victim = units.find((unit) => actor && unit.side !== actor.side && unit.r === 0 && (unit.q === 2 || unit.q === COMBAT_COLS - 2));
+  if (!actor || !victim) return units;
+  const q = victim.q + (victim.side === "defender" ? -1 : 1);
+  return units.filter((unit) => unit.id !== victim.id).map((unit) => (unit.id === actor.id ? { ...unit, q, r: victim.r } : unit));
+}
+
+const DUEL_STEP_MS = 3200;
+
+/** `?duel=swordsman`: two stacks march, strike back and fall, over and over. */
+function buildDuelSteps(unitType: UnitType, turn: number): PersistentCombat[] {
+  const { combat } = buildMockState("hero", "mid");
+  const ranged = Boolean(getUnitRule(unitType).ranged);
+  const stack = (side: "attacker" | "defender", q: number, count: number) =>
+    buildUnit({ id: `duel-${side}`, unitType, side, q, r: 4, count, ranged, shots: 12 });
+  const step = (currentUnitId: string, units: CombatBoardUnit[]): PersistentCombat => ({
+    ...combat,
+    id: `dev-duel-${turn}`,
+    currentUnitId,
+    currentPlayerId: null,
+    turnQueue: units.map((unit) => unit.id),
+    boardState: { ...combat.boardState, terrain: [], units },
+  });
+  if (ranged) {
+    return [
+      step("duel-attacker", [stack("attacker", 2, 20), stack("defender", 9, 20)]),
+      step("duel-attacker", [stack("attacker", 4, 20), stack("defender", 9, 20)]),
+      step("duel-attacker", [stack("attacker", 4, 20), stack("defender", 9, 12)]),
+      step("duel-attacker", [stack("attacker", 4, 20)]),
+    ];
+  }
+  return [
+    step("duel-attacker", [stack("attacker", 4, 20), stack("defender", 9, 20)]),
+    step("duel-defender", [stack("attacker", 8, 20), stack("defender", 9, 12)]),
+    step("duel-attacker", [stack("attacker", 8, 15), stack("defender", 9, 12)]),
+    step("duel-attacker", [stack("attacker", 8, 15)]),
+  ];
+}
+
 function getPhaseTurnQueue(fullTurnQueue: string[], phase: CombatPreviewPhase) {
-  if (phase === "mid") return fullTurnQueue.slice(Math.min(2, fullTurnQueue.length));
+  if (phase === "mid" || phase === "strike") return fullTurnQueue.slice(Math.min(2, fullTurnQueue.length));
   if (phase === "end") return fullTurnQueue.slice(-1);
   if (phase === "death") return fullTurnQueue.slice(Math.min(2, fullTurnQueue.length));
   if (phase === "truce" || phase === "truceAcked") return fullTurnQueue;
@@ -389,9 +432,26 @@ export default function DevCombatPage() {
 
   useEffect(() => {
     const { gameState, combat } = buildMockState(scenario, phase);
+    // `?theme=snow` previews the scenery of another terrain.
+    const theme = new URLSearchParams(window.location.search).get("theme") as CombatEnvironment["theme"] | null;
+    if (theme && combat.boardState.environment) combat.boardState.environment.theme = theme;
     useGameStore.getState().setGameState(gameState);
     useGameStore.getState().setActiveCombat(combat);
   }, [phase, scenario]);
+
+  useEffect(() => {
+    const unitType = new URLSearchParams(window.location.search).get("duel") as UnitType | null;
+    if (!unitType) return;
+    let index = 0;
+    const play = () => {
+      const steps = buildDuelSteps(unitType, Math.floor(index / 4));
+      useGameStore.getState().setActiveCombat(steps[index % 4]);
+      index += 1;
+    };
+    play();
+    const timer = window.setInterval(play, DUEL_STEP_MS);
+    return () => window.clearInterval(timer);
+  }, []);
 
   return (
     <AuthContext.Provider value={mockAuthValue}>

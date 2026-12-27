@@ -18,11 +18,13 @@ import { recordGameAction } from "@/lib/game/server/action-log";
 import { AdventureBuildingType, GameMap, MapObject, Position, Resources, UnitStack } from "@/lib/game/types";
 import { SPELLS } from "@/lib/game/spells";
 import { applyHeroExperienceGain } from "@/lib/game/server/level-up";
-import { getGameWithRelations, type SupabaseAdmin } from "@/lib/supabase/game-db";
+import { visitSeerHut } from "@/lib/game/server/quests";
+import { getGameStateWithRelations, getGameWithRelations, type SupabaseAdmin } from "@/lib/supabase/game-db";
 import { buildAiContext, getResourcePileAmount, playerResources } from "./context";
 import { canAiWinAutoCombat, createBuildingGuardStacks, resolveAiAutoCombat } from "./combat";
 import { runAiEconomy } from "./economy";
 import { runAiCombatTurns } from "./combat-runner";
+import { isWatchedByHuman } from "./pacing";
 import { assignHeroRole } from "./roles";
 import { chooseAiObjective } from "./utility";
 import { saveAiMemory, updateOpponentIntel } from "./strategy/memory";
@@ -35,9 +37,9 @@ import { maybeBuildBoat } from "./strategy/build-boat";
 import { consumePendingSkillChoices } from "./strategy/skill-choice";
 import type { AiContext, AiDecision, AiGame, AiHero, AiObjective, AiPlayer } from "./types";
 
-const AI_TURN_START_DELAY_MS = 500;
+// Pauses that let players follow what they can see; unseen actions have none.
 const AI_MOVE_DELAY_MS = 450;
-const AI_TURN_END_DELAY_MS = 2300;
+const AI_TURN_END_DELAY_MS = 1200;
 export const AI_RUNNER_LOCK_STALE_MS = 45_000;
 const MAX_HERO_OBJECTIVES_PER_TURN = 16;
 
@@ -63,17 +65,16 @@ export async function resumeAiActivityUntilHuman(supabase: SupabaseAdmin, gameId
 }
 
 async function runAiTurnsUntilHumanWithLock(supabase: SupabaseAdmin, gameId: string) {
-  const initialGame = await getGameWithRelations(supabase, gameId);
+  const initialGame = await getGameStateWithRelations(supabase, gameId);
   const maxSteps = Math.max(2, Number(initialGame?.maxPlayers ?? 0) + 2);
 
   for (let step = 0; step < maxSteps; step++) {
-    const game = await getGameWithRelations(supabase, gameId) as unknown as AiGame | null;
+    const game = await getGameStateWithRelations(supabase, gameId) as unknown as AiGame | null;
     if (!game || game.status !== "ACTIVE" || !game.currentTurnPlayerId) return;
 
     const currentPlayer = game.players.find((player) => player.id === game.currentTurnPlayerId && player.isAlive);
     if (!isRunnableAiPlayer(currentPlayer)) return;
 
-    await sleep(AI_TURN_START_DELAY_MS);
     await runActiveAiCombats(supabase, gameId);
     const latestGame = await getGameWithRelations(supabase, gameId) as unknown as AiGame | null;
     if (!latestGame || latestGame.status !== "ACTIVE" || latestGame.currentTurnPlayerId !== currentPlayer.id) return;
@@ -81,10 +82,10 @@ async function runAiTurnsUntilHumanWithLock(supabase: SupabaseAdmin, gameId: str
     if (!isRunnableAiPlayer(latestPlayer)) return;
 
     await logAiAction(supabase, latestGame, latestPlayer, "AI_TURN_START", "turn", `${latestPlayer.aiName || "IA"} commence son tour.`);
-    await runUtilityAiTurn(supabase, latestGame, latestPlayer);
+    const watched = await runUtilityAiTurn(supabase, latestGame, latestPlayer);
     await runActiveAiCombats(supabase, gameId);
-    await sleep(AI_TURN_END_DELAY_MS);
-    const gameBeforeEnd = await getGameWithRelations(supabase, gameId) as unknown as AiGame | null;
+    if (watched) await sleep(AI_TURN_END_DELAY_MS);
+    const gameBeforeEnd = await getGameStateWithRelations(supabase, gameId) as unknown as AiGame | null;
     if (!gameBeforeEnd || gameBeforeEnd.status !== "ACTIVE" || gameBeforeEnd.currentTurnPlayerId !== latestPlayer.id) return;
 
     await completePlayerTurn(supabase, gameBeforeEnd.id, Number(gameBeforeEnd.turnNumber), latestPlayer.id);
@@ -124,7 +125,14 @@ async function acquireAiRunnerLock(supabase: SupabaseAdmin, gameId: string) {
   return Boolean(data);
 }
 
-async function runUtilityAiTurn(supabase: SupabaseAdmin, game: AiGame, player: AiPlayer) {
+/** The map does not change during one AI turn: reload only the live state around it. */
+async function reloadGame(supabase: SupabaseAdmin, game: AiGame): Promise<AiGame | null> {
+  const state = await getGameStateWithRelations(supabase, game.id) as unknown as AiGame | null;
+  return state && { ...state, mapData: game.mapData };
+}
+
+/** Plays one AI turn; resolves to whether a human could see part of it. */
+async function runUtilityAiTurn(supabase: SupabaseAdmin, game: AiGame, player: AiPlayer): Promise<boolean> {
   const initialContext = buildAiContext(game, player);
   const turnNumber = Number(game.turnNumber ?? 1);
   // Désigne / met à jour le champion dans la mémoire avant tout le reste.
@@ -153,9 +161,9 @@ async function runUtilityAiTurn(supabase: SupabaseAdmin, game: AiGame, player: A
   // si posture DEFEND, ils déposent en garnison d'une ville propre adjacente.
   await executeArmyTransfers(supabase, initialContext, initialContext.memory.championHeroId);
 
-  let freshGame = await getGameWithRelations(supabase, game.id) as unknown as AiGame | null;
+  let freshGame = await reloadGame(supabase, game);
   let freshPlayer = freshGame?.players.find((item) => item.id === player.id);
-  if (!freshGame || !freshPlayer) return;
+  if (!freshGame || !freshPlayer) return false;
 
   const heroIds = [...(freshPlayer.heroes ?? [])]
     .sort((a, b) => a.id.localeCompare(b.id))
@@ -167,6 +175,7 @@ async function runUtilityAiTurn(supabase: SupabaseAdmin, game: AiGame, player: A
   let lastContext: AiContext | null = initialContext;
   let actionCount = 0;
   let idleCount = 0;
+  let watched = false;
   const championOverride = initialContext.memory.championHeroId;
   const primaryEnemyOverride = initialContext.memory.primaryEnemyId;
   const plansOverride = initialContext.memory.multiTurnPlans;
@@ -174,7 +183,7 @@ async function runUtilityAiTurn(supabase: SupabaseAdmin, game: AiGame, player: A
   const heroObjectives: Record<string, string> = { ...initialContext.memory.heroObjectives };
   for (let heroIndex = 0; heroIndex < heroIds.length; heroIndex++) {
     for (let step = 0; step < MAX_HERO_OBJECTIVES_PER_TURN; step++) {
-      freshGame = await getGameWithRelations(supabase, game.id) as unknown as AiGame | null;
+      freshGame = await reloadGame(supabase, game);
       freshPlayer = freshGame?.players.find((item) => item.id === player.id);
       const hero = freshPlayer?.heroes.find((item) => item.id === heroIds[heroIndex]);
       if (!freshGame || !freshPlayer || !hero || hero.movement < MINIMUM_ADVENTURE_STEP_COST) break;
@@ -220,13 +229,15 @@ async function runUtilityAiTurn(supabase: SupabaseAdmin, game: AiGame, player: A
         };
       }
       actionCount++;
+      const watchedAction = isWatchedByHuman(freshGame, hero.mapLevel, [hero, score.objective.position, ...score.objective.path]);
+      watched ||= watchedAction;
       if (result.heroRemoved) break;
-      await sleep(AI_MOVE_DELAY_MS);
+      if (watchedAction) await sleep(AI_MOVE_DELAY_MS);
     }
   }
 
   if (lastContext) {
-    const finalGame = await getGameWithRelations(supabase, game.id) as unknown as AiGame | null;
+    const finalGame = await reloadGame(supabase, game);
     const finalMapState = (finalGame?.mapState as Record<string, unknown> | undefined) ?? lastContext.mapState;
     const livingHeroIds = new Set((lastContext.player.heroes ?? []).map((h) => h.id));
     const prunedHeroObjectives: Record<string, string> = {};
@@ -243,7 +254,7 @@ async function runUtilityAiTurn(supabase: SupabaseAdmin, game: AiGame, player: A
       lastTurn: Number(game.turnNumber ?? 0),
     };
     await saveAiMemory(supabase, game.id, player.id, updatedMemory, finalMapState);
-    const savedGame = await getGameWithRelations(supabase, game.id) as unknown as AiGame | null;
+    const savedGame = await reloadGame(supabase, game);
     const savedPlayer = savedGame?.players.find((item) => item.id === player.id);
     if (savedGame && savedPlayer) {
       const skillContext = buildAiContext(savedGame, savedPlayer);
@@ -256,6 +267,7 @@ async function runUtilityAiTurn(supabase: SupabaseAdmin, game: AiGame, player: A
     idleCount,
     heroCount: heroIds.length,
   });
+  return watched;
 }
 
 async function applyAiDecision(
@@ -788,11 +800,15 @@ async function visitAdventureBuilding(supabase: SupabaseAdmin, context: AiContex
   }
 
   if (buildingType === AdventureBuildingType.SEER_HUT) {
-    const maxMana = Math.max(0, Number(hero.knowledge ?? 0) * 10);
-    const currentMana = Number.isFinite(hero.mana) ? Number(hero.mana) : maxMana;
-    await supabase.from("heroes").update({ mana: Math.min(maxMana, currentMana + 10) }).eq("id", hero.id);
-    await grantAiHeroExperience(supabase, context, hero, 1000);
-    await markAiHeroAdventureVisit(supabase, context, hero.id, object.id);
+    await visitSeerHut({
+      supabase,
+      gameId: String(context.game.id),
+      map: context.fullMap,
+      playerId: context.player.id,
+      heroId: hero.id,
+      hut: { id: object.id, ...objective.position, mapLevel: context.activeLevel },
+      confirmed: true,
+    });
     return;
   }
 
@@ -1183,6 +1199,8 @@ async function fightEnemyHero(
     defense: defenderHero.defense,
     morale: defenderHero.morale,
     luck: defenderHero.luck,
+    specialty: defenderHero.specialty,
+    level: defenderHero.level,
     armies: defenderHero.armies,
   };
   if (!canAiWinAutoCombat(hero, defender)) return { moved: false };

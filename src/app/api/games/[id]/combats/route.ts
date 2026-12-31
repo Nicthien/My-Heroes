@@ -17,6 +17,9 @@ import { ARTIFACT_GUARDIAN_POWER, getArtifact, getEffectiveHeroStatsFromValues, 
 import { getAllyGrailAura, getEnemyGrailMoraleMalus } from "@/lib/game/grail";
 import { evaluateGameLifecycle } from "@/lib/game/server/lifecycle";
 import { applyCombatScoreOutcome } from "@/lib/game/server/score-stats";
+import { withGameLock } from "@/lib/game/server/game-lock";
+import { getGarrisonCombatStacks, isTownGarrisonInCombat, persistTownSiegeOutcome } from "@/lib/game/server/town-siege";
+import { persistResolvedCombat } from "@/lib/game/ai/combat-runner";
 import { BuildingType, Faction, GameMap, TerrainType, UnitStack, UnitType } from "@/lib/game/types";
 import { getArmyNativeTerrain } from "@/lib/game/native-terrain";
 import {
@@ -73,6 +76,15 @@ export async function POST(
 
   const { id } = await params;
   const body = await request.json();
+  return withGameLock(id, () => startCombat(id, user, body));
+}
+
+async function startCombat(
+  id: string,
+  user: NonNullable<Awaited<ReturnType<typeof requireCurrentUser>>["user"]>,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw request body, checked field by field below
+  body: any,
+) {
   const supabase = createAdminClient();
   const game = await getGameWithRelations(supabase, id);
   const players = (game?.players ?? []) as unknown as Array<{
@@ -154,7 +166,10 @@ export async function POST(
     : null;
   const targetPosition = getTargetPosition(body);
   const townDefender = !defender && !buildingDefender && body.targetType === "town"
-    ? await getTownDefender(supabase, id, String(body.targetId ?? ""), targetPosition)
+    ? await getTownDefender(supabase, id, String(body.targetId ?? ""), targetPosition, {
+      attackerPlayerId: gamePlayer.id,
+      mapLevel: normalizeMapLevel(attacker.mapLevel),
+    })
     : null;
   const gateDefender = !defender && !buildingDefender && !townDefender && body.targetType === "gate"
     ? getGateDefender(gates, String(body.targetId ?? ""), targetPosition)
@@ -183,11 +198,14 @@ export async function POST(
     }, { status: 400 });
   }
   const defenderOwner = targetDefender.playerId ? players.find((player) => player.id === targetDefender.playerId) : null;
-  if (body.mode === "AUTO" && (body.targetType === "hero" || body.targetType === "gate") && targetDefender.playerId && !defenderOwner?.isAi) {
+  if (body.mode === "AUTO" && (body.targetType === "hero" || body.targetType === "gate" || body.targetType === "town") && targetDefender.playerId && !defenderOwner?.isAi) {
     return NextResponse.json({ error: "Les combats entre joueurs doivent être manuels" }, { status: 400 });
   }
   if (targetDefender.heroId && isHeroInActiveCombat(game.combats, targetDefender.heroId)) {
     return NextResponse.json({ error: "Ce héros est déjà engagé dans un combat." }, { status: 400 });
+  }
+  if (townDefender?.playerId && isTownGarrisonInCombat(game.combats, { x: townDefender.x, y: townDefender.y, mapLevel: attacker.mapLevel }, townDefender.playerId)) {
+    return NextResponse.json({ error: "Ce château est déjà assiégé." }, { status: 400 });
   }
   const devGodModeHeroId = user.godModeEnabled && typeof body.devGodModeHeroId === "string" && body.devGodModeHeroId === attacker.id
     ? attacker.id
@@ -250,6 +268,8 @@ export async function POST(
   const siegeEffects = body.targetType === "town"
     ? getSiegeDefenseEffects(players, { x: targetDefender.x, y: targetDefender.y, ownerPlayerId: targetDefender.playerId })
     : { fearMoraleMalus: 0, sulfurDamagePerUnit: 0, escapeTunnel: false };
+  // The escape tunnel saves a hero: a garrison on its own has nobody to lead away.
+  if (!targetDefender.heroId) siegeEffects.escapeTunnel = false;
   const siegeFortifications = body.targetType === "town"
     ? getSiegeFortifications(players, {
         x: targetDefender.x,
@@ -396,6 +416,7 @@ export async function POST(
       gate_id: body.targetType === "gate" ? targetDefender.id : null,
       x: targetDefender.x,
       y: targetDefender.y,
+      map_level: normalizeMapLevel(attacker.mapLevel),
       board_state: (() => {
         return {
           ...combatStart.boardState,
@@ -479,6 +500,8 @@ export async function POST(
           .eq("x", targetDefender.x)
           .eq("y", targetDefender.y);
         monsterLoot = await grantMonsterDefeatReward(supabase, id, targetDefender.neutralArmyId, gamePlayer.id, attacker.id);
+      } else if (body.targetType === "town" && targetDefender.playerId) {
+        await persistTownSiegeOutcome(supabase, data, [], true);
       } else if (body.targetType === "town") {
         await captureNeutralTown(supabase, id, targetDefender.id, gamePlayer.id);
       } else if (body.targetType === "gate") {
@@ -499,6 +522,7 @@ export async function POST(
       }
     } else {
       await persistGeneratedDefenderSurvivors(supabase, id, body.targetType, targetDefender, mapState, winnerArmies);
+      if (body.targetType === "town") await persistTownSiegeOutcome(supabase, data, winnerArmies, false);
       await supabase.from("armies").delete().eq("hero_id", attacker.id);
       await supabase.from("heroes").delete().eq("id", attacker.id);
     }
@@ -691,6 +715,11 @@ async function advanceInitialAiTurns(params: {
     .eq("id", params.combatId)
     .select("*, combat_participants(*), combat_reinforcement_requests(*), combat_surrender_negotiations(*), combat_truces(*)")
     .single();
+  // The defenders can win before the attacker ever acts: the outcome must reach the map.
+  if (updated && resultSide) {
+    await persistResolvedCombat(params.supabase, updated, (updated.board_state as { initialUnits?: import("@/lib/game/types").CombatBoardUnit[] }).initialUnits ?? boardState.units ?? [], units, resultSide);
+    await evaluateGameLifecycle(params.supabase, params.gameId);
+  }
   return updated ?? combatRow;
 }
 
@@ -1202,8 +1231,36 @@ async function getTownDefender(
   supabase: ReturnType<typeof createAdminClient>,
   gameId: string,
   targetId: string,
-  targetPosition?: { x?: unknown; y?: unknown }
+  targetPosition: { x?: unknown; y?: unknown } | undefined,
+  attacker: { attackerPlayerId: string; mapLevel: string },
 ) {
+  const { data: enemyTown } = await supabase
+    .from("towns")
+    .select("id,x,y,garrison,level,buildings,town_type,game_player_id")
+    .eq("game_id", gameId)
+    .eq("id", targetId)
+    .eq("map_level", attacker.mapLevel)
+    .eq("is_neutral", false)
+    .maybeSingle();
+  if (enemyTown) {
+    const armies = getGarrisonCombatStacks(enemyTown.id, enemyTown.garrison as UnitStack[]);
+    if (!enemyTown.game_player_id || enemyTown.game_player_id === attacker.attackerPlayerId || armies.length === 0) return null;
+    return {
+      id: enemyTown.id as string,
+      playerId: enemyTown.game_player_id as string,
+      heroId: null,
+      neutralArmyId: null,
+      attack: 1,
+      defense: 1,
+      armies,
+      x: enemyTown.x as number,
+      y: enemyTown.y as number,
+      townLevel: enemyTown.level,
+      townBuildings: enemyTown.buildings ?? [],
+      townType: enemyTown.town_type,
+    };
+  }
+
   let { data: town, error } = await supabase
     .from("towns")
     .select("id,x,y,neutral_garrison,level,buildings,town_type")

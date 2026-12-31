@@ -5,6 +5,7 @@ import {
   type CombatHeroSnapshot,
 } from "@/lib/game/combat/autoResolve";
 import { buildManualCombatResult, persistResolvedCombat } from "@/lib/game/ai/combat-runner";
+import { withGameLock } from "./game-lock";
 import { evaluateGameLifecycle } from "./lifecycle";
 import type { CombatBoardUnit, UnitStack } from "@/lib/game/types";
 import type { SupabaseAdmin } from "@/lib/supabase/game-db";
@@ -53,7 +54,15 @@ interface AutoResolveBoardState {
  * Idempotent: a combat that is no longer ACTIVE is skipped, so concurrent callers
  * can't double-resolve.
  */
-export async function autoResolveActiveCombat(
+export function autoResolveActiveCombat(
+  supabase: SupabaseAdmin,
+  gameId: string,
+  combatId: string
+): Promise<void> {
+  return withGameLock(gameId, () => resolveCombatByPower(supabase, gameId, combatId));
+}
+
+async function resolveCombatByPower(
   supabase: SupabaseAdmin,
   gameId: string,
   combatId: string

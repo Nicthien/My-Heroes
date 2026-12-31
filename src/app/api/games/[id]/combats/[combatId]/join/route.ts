@@ -14,6 +14,7 @@ import {
   normalizeMapMovement,
 } from "@/lib/game/engine";
 import { normalizeMapLevel, withActiveMapLayer } from "@/lib/game/map-levels";
+import { withGameLock } from "@/lib/game/server/game-lock";
 import { getArmyNativeTerrain } from "@/lib/game/native-terrain";
 import type { CombatBoardUnit, CombatSide, CombatTerrainFeature, GameMap, TerrainType, UnitStack } from "@/lib/game/types";
 
@@ -46,6 +47,16 @@ export async function POST(
 
   const { id, combatId } = await params;
   const body = await request.json();
+  return withGameLock(id, () => joinCombat(id, combatId, user, body));
+}
+
+async function joinCombat(
+  id: string,
+  combatId: string,
+  user: NonNullable<Awaited<ReturnType<typeof requireCurrentUser>>["user"]>,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw request body, checked field by field below
+  body: any,
+) {
   const supabase = createAdminClient();
   const { data: game, error: gameError } = await supabase
     .from("games")

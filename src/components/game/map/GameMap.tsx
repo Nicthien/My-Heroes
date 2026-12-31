@@ -1719,7 +1719,7 @@ export default function GameMapComponent() {
                 .normalize("NFD")
                 .replace(/[\u0300-\u036f]/g, "")
                 .toLowerCase();
-              if (normalizedMessage.includes("garde")) {
+              if (/garde|guarded/.test(normalizedMessage)) {
                 pendingAttackRef.current = null;
                 rendererRef.current?.clearHighlights();
                 const approach = getCombatApproach(mapForAction, hero.position, destination, hero.movement);

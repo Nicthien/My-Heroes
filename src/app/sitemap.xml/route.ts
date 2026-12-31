@@ -29,13 +29,10 @@ function buildSitemapXml(): string {
 }
 
 export function GET() {
-  const body = buildSitemapXml();
-
-  return new Response(body, {
+  return new Response(buildSitemapXml(), {
     status: 200,
     headers: {
       "Cache-Control": "public, max-age=0, must-revalidate",
-      "Content-Length": String(new TextEncoder().encode(body).byteLength),
       "Content-Type": "application/xml; charset=utf-8",
     },
   });

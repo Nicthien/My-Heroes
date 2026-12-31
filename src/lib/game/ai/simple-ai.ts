@@ -12,6 +12,8 @@ import { canDisembark, canEmbark } from "@/lib/game/boats/boat-ops";
 import { makeRng } from "@/lib/game/engine/rng";
 import { UNIT_RULES, tierForUnit, type ResourceCost } from "@/lib/game/economy";
 import { createExternalDwellingState, isExternalDwellingType, normalizeExternalDwellingState, type ExternalDwellingStateMap } from "@/lib/game/external-dwellings";
+import { withGameLock } from "@/lib/game/server/game-lock";
+import { captureEnemyTown, isTownGarrisonInCombat } from "@/lib/game/server/town-siege";
 import { evaluateGameLifecycle } from "@/lib/game/server/lifecycle";
 import { completePlayerTurn } from "@/lib/game/server/turns";
 import { recordGameAction } from "@/lib/game/server/action-log";
@@ -133,6 +135,130 @@ async function reloadGame(supabase: SupabaseAdmin, game: AiGame): Promise<AiGame
 
 /** Plays one AI turn; resolves to whether a human could see part of it. */
 async function runUtilityAiTurn(supabase: SupabaseAdmin, game: AiGame, player: AiPlayer): Promise<boolean> {
+  // Each step reads the game, decides and writes under the lock; pauses stay outside it.
+  const initialContext = await withGameLock(game.id, async () => {
+    const latest = await reloadGame(supabase, game);
+    const latestPlayer = latest?.players.find((item) => item.id === player.id);
+    return latest && latestPlayer ? prepareAiTurn(supabase, latest, latestPlayer) : null;
+  });
+  if (!initialContext) return false;
+  const turnNumber = Number(game.turnNumber ?? 1);
+
+  const freshGame = await reloadGame(supabase, game);
+  const freshPlayer = freshGame?.players.find((item) => item.id === player.id);
+  if (!freshGame || !freshPlayer) return false;
+
+  const heroIds = [...(freshPlayer.heroes ?? [])]
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map((hero) => hero.id);
+  if (heroIds.length === 0) {
+    await logAiAction(supabase, game, player, "AI_NO_HEROES", "turn", `${player.aiName || "IA"} n'a aucun heros actif.`);
+  }
+
+  let lastContext: AiContext = initialContext;
+  let actionCount = 0;
+  let idleCount = 0;
+  let watched = false;
+  const championOverride = initialContext.memory.championHeroId;
+  const primaryEnemyOverride = initialContext.memory.primaryEnemyId;
+  const plansOverride = initialContext.memory.multiTurnPlans;
+  const intelOverride = initialContext.memory.opponentIntel;
+  const heroObjectives: Record<string, string> = { ...initialContext.memory.heroObjectives };
+  for (let heroIndex = 0; heroIndex < heroIds.length; heroIndex++) {
+    const playHeroStep = (): Promise<{ watched: boolean; done: boolean }> => withGameLock(game.id, async () => {
+      const freshGame = await reloadGame(supabase, game);
+      const freshPlayer = freshGame?.players.find((item) => item.id === player.id);
+      const hero = freshPlayer?.heroes.find((item) => item.id === heroIds[heroIndex]);
+      if (!freshGame || !freshPlayer || !hero || hero.movement < MINIMUM_ADVENTURE_STEP_COST) return { watched: false, done: true };
+      if (isHeroInActiveCombat(freshGame, hero.id)) return { watched: false, done: true };
+
+      const context = buildAiContext(freshGame, freshPlayer, normalizeMapLevel(hero.mapLevel));
+      // Conserve les directives stratégiques durant tout le tour, même si la mémoire n'a pas encore été persistée.
+      if (championOverride && (freshPlayer.heroes ?? []).some((h) => h.id === championOverride)) {
+        context.memory.championHeroId = championOverride;
+      }
+      context.memory.primaryEnemyId = primaryEnemyOverride;
+      context.memory.multiTurnPlans = plansOverride;
+      context.memory.opponentIntel = intelOverride;
+      context.memory.heroObjectives = heroObjectives;
+      lastContext = context;
+      const role = assignHeroRole(context, hero, heroIndex);
+      const score = chooseAiObjective(context, hero, role);
+      if (!score) {
+        idleCount++;
+        await logAiAction(supabase, context.game, context.player, "AI_NO_OBJECTIVE", "strategy", `${context.player.aiName || "IA"} ne trouve pas d'objectif utile.`, {
+          heroId: hero.id,
+          role,
+          movement: hero.movement,
+        });
+        return { watched: false, done: true };
+      }
+
+      const decision: AiDecision = { heroId: hero.id, role, score };
+      const result = await applyAiDecision(supabase, context, hero, decision);
+      if (!result.moved) {
+        idleCount++;
+        return { watched: false, done: true };
+      }
+      // Mémorise l'objectif poursuivi (hystérésis) et toute défaite subie (prudence).
+      heroObjectives[hero.id] = score.objective.id;
+      if (result.heroRemoved && score.objective.targetPlayerId) {
+        const prior = intelOverride[score.objective.targetPlayerId];
+        intelOverride[score.objective.targetPlayerId] = {
+          maxPowerSeen: prior?.maxPowerSeen ?? score.objective.targetPower,
+          lastSeenPower: prior?.lastSeenPower ?? score.objective.targetPower,
+          lastSeenTurn: prior?.lastSeenTurn ?? turnNumber,
+          lostToAtTurn: turnNumber,
+        };
+      }
+      actionCount++;
+      const watchedAction = isWatchedByHuman(freshGame, hero.mapLevel, [hero, score.objective.position, ...score.objective.path]);
+      watched ||= watchedAction;
+      return { watched: watchedAction, done: Boolean(result.heroRemoved) };
+    });
+    for (let step = 0; step < MAX_HERO_OBJECTIVES_PER_TURN; step++) {
+      const outcome = await playHeroStep();
+      if (outcome.done) break;
+      if (outcome.watched) await sleep(AI_MOVE_DELAY_MS);
+    }
+  }
+
+  await withGameLock(game.id, async () => {
+    const finalGame = await reloadGame(supabase, game);
+    const finalMapState = (finalGame?.mapState as Record<string, unknown> | undefined) ?? lastContext.mapState;
+    const livingHeroIds = new Set((lastContext.player.heroes ?? []).map((h) => h.id));
+    const prunedHeroObjectives: Record<string, string> = {};
+    for (const [heroId, objectiveId] of Object.entries(heroObjectives)) {
+      if (livingHeroIds.has(heroId)) prunedHeroObjectives[heroId] = objectiveId;
+    }
+    const updatedMemory = {
+      ...lastContext.memory,
+      championHeroId: championOverride ?? lastContext.memory.championHeroId,
+      primaryEnemyId: primaryEnemyOverride ?? lastContext.memory.primaryEnemyId,
+      multiTurnPlans: plansOverride,
+      opponentIntel: intelOverride,
+      heroObjectives: prunedHeroObjectives,
+      lastTurn: Number(game.turnNumber ?? 0),
+    };
+    await saveAiMemory(supabase, game.id, player.id, updatedMemory, finalMapState);
+    const savedGame = await reloadGame(supabase, game);
+    const savedPlayer = savedGame?.players.find((item) => item.id === player.id);
+    if (savedGame && savedPlayer) {
+      const skillContext = buildAiContext(savedGame, savedPlayer);
+      skillContext.memory = updatedMemory;
+      await consumePendingSkillChoices(supabase, skillContext);
+    }
+  });
+  await logAiAction(supabase, game, player, "AI_TURN_SUMMARY", "turn", `${player.aiName || "IA"} termine ses decisions.`, {
+    actionCount,
+    idleCount,
+    heroCount: heroIds.length,
+  });
+  return watched;
+}
+
+/** Strategy, economy, recruits and transfers, before the heroes move. */
+async function prepareAiTurn(supabase: SupabaseAdmin, game: AiGame, player: AiPlayer): Promise<AiContext> {
   const initialContext = buildAiContext(game, player);
   const turnNumber = Number(game.turnNumber ?? 1);
   // Désigne / met à jour le champion dans la mémoire avant tout le reste.
@@ -160,114 +286,7 @@ async function runUtilityAiTurn(supabase: SupabaseAdmin, game: AiGame, player: A
   // Transferts d'armée : héros secondaires adjacents au champion lui donnent leurs piles ;
   // si posture DEFEND, ils déposent en garnison d'une ville propre adjacente.
   await executeArmyTransfers(supabase, initialContext, initialContext.memory.championHeroId);
-
-  let freshGame = await reloadGame(supabase, game);
-  let freshPlayer = freshGame?.players.find((item) => item.id === player.id);
-  if (!freshGame || !freshPlayer) return false;
-
-  const heroIds = [...(freshPlayer.heroes ?? [])]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map((hero) => hero.id);
-  if (heroIds.length === 0) {
-    await logAiAction(supabase, game, player, "AI_NO_HEROES", "turn", `${player.aiName || "IA"} n'a aucun heros actif.`);
-  }
-
-  let lastContext: AiContext | null = initialContext;
-  let actionCount = 0;
-  let idleCount = 0;
-  let watched = false;
-  const championOverride = initialContext.memory.championHeroId;
-  const primaryEnemyOverride = initialContext.memory.primaryEnemyId;
-  const plansOverride = initialContext.memory.multiTurnPlans;
-  const intelOverride = initialContext.memory.opponentIntel;
-  const heroObjectives: Record<string, string> = { ...initialContext.memory.heroObjectives };
-  for (let heroIndex = 0; heroIndex < heroIds.length; heroIndex++) {
-    for (let step = 0; step < MAX_HERO_OBJECTIVES_PER_TURN; step++) {
-      freshGame = await reloadGame(supabase, game);
-      freshPlayer = freshGame?.players.find((item) => item.id === player.id);
-      const hero = freshPlayer?.heroes.find((item) => item.id === heroIds[heroIndex]);
-      if (!freshGame || !freshPlayer || !hero || hero.movement < MINIMUM_ADVENTURE_STEP_COST) break;
-      if (isHeroInActiveCombat(freshGame, hero.id)) break;
-
-      const context = buildAiContext(freshGame, freshPlayer, normalizeMapLevel(hero.mapLevel));
-      // Conserve les directives stratégiques durant tout le tour, même si la mémoire n'a pas encore été persistée.
-      if (championOverride && (freshPlayer.heroes ?? []).some((h) => h.id === championOverride)) {
-        context.memory.championHeroId = championOverride;
-      }
-      context.memory.primaryEnemyId = primaryEnemyOverride;
-      context.memory.multiTurnPlans = plansOverride;
-      context.memory.opponentIntel = intelOverride;
-      context.memory.heroObjectives = heroObjectives;
-      lastContext = context;
-      const role = assignHeroRole(context, hero, heroIndex);
-      const score = chooseAiObjective(context, hero, role);
-      if (!score) {
-        idleCount++;
-        await logAiAction(supabase, context.game, context.player, "AI_NO_OBJECTIVE", "strategy", `${context.player.aiName || "IA"} ne trouve pas d'objectif utile.`, {
-          heroId: hero.id,
-          role,
-          movement: hero.movement,
-        });
-        break;
-      }
-
-      const decision: AiDecision = { heroId: hero.id, role, score };
-      const result = await applyAiDecision(supabase, context, hero, decision);
-      if (!result.moved) {
-        idleCount++;
-        break;
-      }
-      // Mémorise l'objectif poursuivi (hystérésis) et toute défaite subie (prudence).
-      heroObjectives[hero.id] = score.objective.id;
-      if (result.heroRemoved && score.objective.targetPlayerId) {
-        const prior = intelOverride[score.objective.targetPlayerId];
-        intelOverride[score.objective.targetPlayerId] = {
-          maxPowerSeen: prior?.maxPowerSeen ?? score.objective.targetPower,
-          lastSeenPower: prior?.lastSeenPower ?? score.objective.targetPower,
-          lastSeenTurn: prior?.lastSeenTurn ?? turnNumber,
-          lostToAtTurn: turnNumber,
-        };
-      }
-      actionCount++;
-      const watchedAction = isWatchedByHuman(freshGame, hero.mapLevel, [hero, score.objective.position, ...score.objective.path]);
-      watched ||= watchedAction;
-      if (result.heroRemoved) break;
-      if (watchedAction) await sleep(AI_MOVE_DELAY_MS);
-    }
-  }
-
-  if (lastContext) {
-    const finalGame = await reloadGame(supabase, game);
-    const finalMapState = (finalGame?.mapState as Record<string, unknown> | undefined) ?? lastContext.mapState;
-    const livingHeroIds = new Set((lastContext.player.heroes ?? []).map((h) => h.id));
-    const prunedHeroObjectives: Record<string, string> = {};
-    for (const [heroId, objectiveId] of Object.entries(heroObjectives)) {
-      if (livingHeroIds.has(heroId)) prunedHeroObjectives[heroId] = objectiveId;
-    }
-    const updatedMemory = {
-      ...lastContext.memory,
-      championHeroId: championOverride ?? lastContext.memory.championHeroId,
-      primaryEnemyId: primaryEnemyOverride ?? lastContext.memory.primaryEnemyId,
-      multiTurnPlans: plansOverride,
-      opponentIntel: intelOverride,
-      heroObjectives: prunedHeroObjectives,
-      lastTurn: Number(game.turnNumber ?? 0),
-    };
-    await saveAiMemory(supabase, game.id, player.id, updatedMemory, finalMapState);
-    const savedGame = await reloadGame(supabase, game);
-    const savedPlayer = savedGame?.players.find((item) => item.id === player.id);
-    if (savedGame && savedPlayer) {
-      const skillContext = buildAiContext(savedGame, savedPlayer);
-      skillContext.memory = updatedMemory;
-      await consumePendingSkillChoices(supabase, skillContext);
-    }
-  }
-  await logAiAction(supabase, game, player, "AI_TURN_SUMMARY", "turn", `${player.aiName || "IA"} termine ses decisions.`, {
-    actionCount,
-    idleCount,
-    heroCount: heroIds.length,
-  });
-  return watched;
+  return initialContext;
 }
 
 async function applyAiDecision(
@@ -357,9 +376,11 @@ async function fightEnemyTown(
   const targetPlayer = context.game.players.find((p) => p.id === objective.targetPlayerId);
   const town = (targetPlayer?.towns ?? []).find((t) => t.id === objective.targetTownId || (t.x === objective.position.x && t.y === objective.position.y));
   if (!town) return { moved: true };
+  // Another player is already fighting this garrison.
+  if (isTownGarrisonInCombat(context.game.combats, town, String(objective.targetPlayerId))) return { moved: false };
   const garrison = town.garrison ?? [];
   if (garrison.length === 0) {
-    await captureEnemyTown(supabase, town.id, context.player.id);
+    await captureEnemyTown(supabase, town, context.player.id);
     await logAiAction(supabase, context.game, context.player, "CAPTURE_TOWN", "capture", `${context.player.aiName || "IA"} capture un chateau.`, {
       townId: town.id,
       targetPlayerId: objective.targetPlayerId,
@@ -380,7 +401,7 @@ async function fightEnemyTown(
     attacker: hero,
     defender,
     experience: 400,
-    onAttackerWon: async () => captureEnemyTown(supabase, town.id, context.player.id),
+    onAttackerWon: async () => captureEnemyTown(supabase, town, context.player.id),
   });
   await evaluateGameLifecycle(supabase, context.game.id);
   if (result.attackerWon) {
@@ -395,14 +416,6 @@ async function fightEnemyTown(
     attackerWon: result.attackerWon,
   });
   return { moved: true, heroRemoved: !result.attackerWon };
-}
-
-async function captureEnemyTown(supabase: SupabaseAdmin, townId: string, playerId: string) {
-  await supabase.from("towns").update({
-    game_player_id: playerId,
-    is_neutral: false,
-    neutral_garrison: [],
-  }).eq("id", townId);
 }
 
 async function moveHeroToObjective(

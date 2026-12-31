@@ -21,6 +21,7 @@ type HandleDevActionParams = {
   game: GameForDevActions;
   gameId: string;
   gamePlayer: MinimalPlayer;
+  godModeEnabled: boolean;
   action: ActionRecord;
   heroInCombatError: string;
   getActionPosition: (value: unknown) => Position | null;
@@ -34,6 +35,7 @@ export async function handleDevAction({
   game,
   gameId,
   gamePlayer,
+  godModeEnabled,
   action,
   heroInCombatError,
   getActionPosition,
@@ -41,6 +43,11 @@ export async function handleDevAction({
   logPlayerAction,
   updatePlayerResources,
 }: HandleDevActionParams) {
+  if (typeof action.type !== "string" || !action.type.startsWith("DEV_")) return null;
+  if (!godModeEnabled) {
+    return NextResponse.json({ error: "Commande réservée aux comptes en mode développeur." }, { status: 403 });
+  }
+
   if (action.type === "DEV_GRANT_RESOURCES") {
     const resources: Resources = {
       gold: gamePlayer.gold + 1000,

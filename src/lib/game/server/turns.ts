@@ -38,6 +38,7 @@ import {
   type WeekEventId,
 } from "@/lib/game/week-events";
 import { recordGameAction } from "./action-log";
+import { withGameLock } from "./game-lock";
 import { evaluateGameLifecycle } from "./lifecycle";
 import { recordRoundScoreSnapshots } from "./scoreHistory";
 import type { DbScorablePlayer } from "@/lib/game/score";
@@ -113,20 +114,31 @@ interface MinimalPlayer {
   resourceBuildings: MinimalResourceBuilding[];
 }
 
-export async function completePlayerTurn(
+export function completePlayerTurn(
   supabase: SupabaseAdmin,
   gameId: string,
   turnNumber: number,
   gamePlayerId: string
-) {
+): Promise<void> {
+  return withGameLock(gameId, () => closePlayerTurn(supabase, gameId, turnNumber, gamePlayerId));
+}
+
+async function closePlayerTurn(
+  supabase: SupabaseAdmin,
+  gameId: string,
+  turnNumber: number,
+  gamePlayerId: string
+): Promise<void> {
   // Record the absolute start of this player's turn, so a later CANCEL_END_TURN
   // resumes the timer from the original deadline — the clock keeps running during
   // the waiting window, it does not pause.
   const { data: gameTimerRow } = await supabase
     .from("games")
-    .select("current_turn_started_at")
+    .select("current_turn_started_at,turn_number")
     .eq("id", gameId)
     .maybeSingle();
+  // The day may have advanced while this call was waiting for its turn.
+  if (gameTimerRow && Number(gameTimerRow.turn_number) !== turnNumber) return;
   const turnStartedAt = gameTimerRow?.current_turn_started_at ?? null;
 
   await supabase.from("turns").upsert({
@@ -151,7 +163,8 @@ export async function completePlayerTurn(
       .map((turn) => turn.gamePlayerId)
   );
 
-  if (completedPlayerIds.size < alivePlayers.length) {
+  // A player who surrendered or lost may have completed this day too: only the living count.
+  if (alivePlayers.some((player) => !completedPlayerIds.has(player.id))) {
     const sortedPlayers = [...alivePlayers].sort((a, b) => Number(a.turnOrder ?? 0) - Number(b.turnOrder ?? 0));
     const currentIndex = sortedPlayers.findIndex((player) => player.id === gamePlayerId);
     const nextPlayer = sortedPlayers

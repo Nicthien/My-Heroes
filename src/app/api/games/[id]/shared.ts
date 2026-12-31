@@ -1,4 +1,5 @@
 import { computeGrailHintFromCounts, countVisitedObelisks, getGrailLocation, getObeliskIds, type GrailHint } from "@/lib/game/grail";
+import { computeDbPlayerScore, type DbScorablePlayer } from "@/lib/game/score";
 import { readQuestLogs } from "@/lib/game/quests";
 import type { GameMap } from "@/lib/game/types";
 
@@ -47,6 +48,47 @@ export function sanitizeMapStateForViewer(mapState: unknown, viewerPlayerId: str
   const logs = readQuestLogs(mapState);
   const own = viewerPlayerId ? logs[viewerPlayerId] : undefined;
   return { ...(mapState as Record<string, unknown> | null), quests: own && viewerPlayerId ? { [viewerPlayerId]: own } : {} };
+}
+
+type ViewerGame = {
+  players?: unknown;
+  combats?: unknown;
+  gameConfig?: unknown;
+  mapData?: unknown;
+  mapState?: unknown;
+  mapWidth?: unknown;
+  mapHeight?: unknown;
+  turnNumber?: unknown;
+};
+
+/** A full game as one user may see it. Every route that returns a game must go through it. */
+export function buildGameForViewer(game: ViewerGame, user: { id: string }) {
+  const players = (game.players ?? []) as Array<{
+    id: string;
+    userId: string | null;
+    isAlive?: boolean;
+    exploredTiles: string[];
+    heroes?: Array<Record<string, unknown>>;
+    towns?: Array<Record<string, unknown>>;
+  }>;
+  const player = players.find((item) => item.userId === user.id);
+  const isSpectator = Boolean(player && !player.isAlive);
+  const allTileKeys = isSpectator ? getAllTileKeys(Number(game.mapWidth ?? 0), Number(game.mapHeight ?? 0)) : [];
+  return {
+    ...game,
+    mapState: sanitizeMapStateForViewer(game.mapState, player?.id),
+    gameConfig: stripGrailFromGameConfig(game.gameConfig),
+    grailHint: buildViewerGrailHint(game, player?.id, isSpectator),
+    players: players.map((item) => ({
+      ...sanitizePlayerForViewer(item, player?.id),
+      score: computeDbPlayerScore(item as unknown as DbScorablePlayer),
+      turnProgressRatio: computeTurnProgressRatio(item, Number(game.turnNumber ?? 0)),
+      exploredTiles: item.id === player?.id ? (isSpectator ? allTileKeys : item.exploredTiles) : [],
+    })),
+    combats: ((game.combats as Array<Record<string, unknown>> | undefined) ?? []).map((combat) =>
+      sanitizeCombatForViewer(combat, player?.id, isSpectator)
+    ),
+  };
 }
 
 /** Remove the secret buried-Grail location from the game_config sent to clients. */

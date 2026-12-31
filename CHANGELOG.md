@@ -7,6 +7,23 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+### Corrigé
+
+- **Châteaux ennemis** — la garnison d'un château de joueur le défend : il faut
+  la battre pour le capturer. Elle était ignorée, puis donnée au vainqueur.
+- **Troupes en plein combat** — un héros ou une garnison qui se bat ne peut plus
+  échanger, recruter ou améliorer ses troupes. Cela permettait de les dupliquer.
+- **Actions simultanées** — deux actions envoyées en même temps ne s'effacent plus.
+- **Abandon** — quand un joueur abandonne, les autres jouent bien leur tour.
+
+### Sécurité
+
+- Les commandes de développement sont refusées aux comptes sans mode dieu.
+- Les réponses à la création et au lancement d'une partie ne révèlent plus le
+  Graal ni les armées adverses.
+- Next.js 16.5.3 et bibliothèques à jour : plus aucune faille connue
+  dans les dépendances livrées.
+
 ## [1.5.0] - 2026-12-27
 
 My Heroes s'installe sur Windows et se joue sans serveur, avec une campagne

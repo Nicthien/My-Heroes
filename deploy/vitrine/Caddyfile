@@ -1,0 +1,12 @@
+# Site + gateway. Caddy sets X-Forwarded-For itself and ignores the one sent by visitors.
+{$SITE_ADDRESS} {
+	request_body {
+		max_size 33MB
+	}
+	reverse_proxy my-heroes-vitrine:3000 {
+		transport http {
+			# The gateway holds a host's call for 25 s, and answers within 30 s.
+			response_header_timeout 75s
+		}
+	}
+}

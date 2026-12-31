@@ -11,21 +11,11 @@ opened on the router. The gateway stores nothing: games stay on the host's PC.
 
 ## Deploy
 
-Publish the image, then on the server:
+Follow [`docs/BASCULE-VPS.md`](../docs/BASCULE-VPS.md) (in French): it backs up the
+online game, starts this stack beside it, switches the proxy and explains how to go
+back. The files are `docker-compose.vitrine.yml` and `deploy/vitrine/`.
 
-```bash
-docker compose -f docker-compose.vitrine.yml up -d
-curl https://myheroes.nthstudio.eu/passerelle
-```
-
-The answer must be `{"service":"my-heroes-passerelle","version":1}`.
-
-This replaces the online game. Before stopping it, back up its database and warn the
-players: their online games are not moved to the Windows app. To go back, start the
-previous compose file again.
-
-The reverse proxy must set `X-Forwarded-For`, replace any value sent by visitors,
-accept 32 MB requests and wait at least 60 seconds for an answer.
+Players' online games are not moved to the Windows app: warn them first.
 
 ## Limits
 

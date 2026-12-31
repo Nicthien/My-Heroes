@@ -49,9 +49,11 @@ import { getUnitRule } from "@/lib/game/units";
 import { SPELLS, getHeroMana } from "@/lib/game/spells";
 import { isFaction, pickTownFactionForTerrain, pickTownName } from "@/lib/game/town-generation";
 import { buildActionLogInput, recordGameAction } from "@/lib/game/server/action-log";
+import { withGameLock } from "@/lib/game/server/game-lock";
 import { applyScoreDelta, scoreDeltaForAction } from "@/lib/game/server/score-stats";
 import { computePlayerScore, scorableFromDbPlayer, type DbScorablePlayer, type ScoreBreakdown } from "@/lib/game/score";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { runAiTurnsUntilHuman } from "@/lib/game/ai/simple-ai";
 import { getGamePlayer, getGameWithRelations } from "@/lib/supabase/game-db";
 import { handleAdventureAction } from "./adventureActions";
 import { handleArmyAction } from "./armyActions";
@@ -60,6 +62,7 @@ import { handleBoatAction } from "./boatActions";
 import { handleCaptureAction } from "./captureActions";
 import { handleDevAction } from "./devActions";
 import { handleEconomyAction } from "./economyActions";
+import { findBattleConflict } from "./battleGuard";
 import { handleGarrisonAction } from "./garrisonActions";
 import { handleRewardAction } from "./rewardActions";
 import { handleSkillAction } from "./skillActions";
@@ -111,307 +114,341 @@ export async function POST(
     const { id } = await params;
     const action = await request.json();
     const supabase = createAdminClient();
-    const gamePlayer = await getGamePlayer(supabase, id, user.id) as unknown as MinimalPlayer | null;
-    const game = await getGameWithRelations(supabase, id);
-
-    if (!gamePlayer) return NextResponse.json({ error: "Vous n'etes pas dans cette partie" }, { status: 403 });
-    if (!game) return NextResponse.json({ error: "Partie introuvable" }, { status: 404 });
-    if (game.status !== "ACTIVE") return NextResponse.json({ error: "La partie n'est pas active" }, { status: 400 });
-    if (!gamePlayer.isAlive) return NextResponse.json({ error: "Vous avez perdu cette partie" }, { status: 403 });
-
-    // Self-heal games created before the Grail feature (or before its later
-    // tweaks): normalize the Obelisk count (2×–3× players) once, and ensure a
-    // reachable buried tile exists. Guarded by a flag so it runs at most once.
-    {
-      const config = (game.gameConfig as Record<string, unknown> | null) ?? {};
-      const grailDug = Boolean((game.mapState as Record<string, unknown> | null)?.grailFound);
-      const needsObelisks = !config.obelisksNormalized;
-      const needsGrail = !getGrailLocation(game.gameConfig) && !grailDug;
-      if (needsObelisks || needsGrail) {
-        const map = game.mapData as GameMap;
-        const playerCount = Array.isArray(game.players) && game.players.length > 0
-          ? game.players.length
-          : Number(game.maxPlayers ?? 2);
-        if (needsObelisks) normalizeObeliskCount(map, playerCount);
-        // Re-pick the buried tile while healing (only if it has never been dug),
-        // so legacy games also get the reachable-tile guarantee.
-        const grail = grailDug ? getGrailLocation(game.gameConfig) : pickGrailLocation(map);
-        const obelisksTotal = getObeliskIds(map).length;
-        const nextConfig = { ...config, obelisksNormalized: true, obelisksTotal, ...(grail ? { grail } : {}) };
-        await supabase.from("games").update({ game_config: nextConfig, map_data: map }).eq("id", id);
-        (game as { gameConfig?: unknown }).gameConfig = nextConfig;
-      }
+    // Read before waiting for the lock: a second click on "end turn" must not end the next day too.
+    const requestedTurn = action.type === "END_TURN" ? await getTurnNumber(supabase, id) : null;
+    const result = await withGameLock(id, () => applyPlayerAction(supabase, id, user, action, requestedTurn));
+    // AI turns last several seconds: other players keep acting meanwhile.
+    if (result.ok && (action.type === "END_TURN" || action.type === "SURRENDER_GAME")) {
+      await runAiTurnsUntilHuman(supabase, id);
     }
-
-    const devResponse = await handleDevAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      action,
-      heroInCombatError: HERO_IN_COMBAT_ERROR,
-      getActionPosition,
-      getLatestMapState,
-      logPlayerAction,
-      updatePlayerResources,
-    });
-    if (devResponse) return devResponse;
-
-    const players = game.players as unknown as Array<{
-      id: string;
-      isAlive: boolean;
-      turnOrder: number;
-      resourceBuildings: MinimalBuilding[];
-      towns: MinimalTown[];
-      heroes?: MinimalHero[];
-    }>;
-    const gates = (game.gates ?? []) as unknown as MinimalGate[];
-    const boats = (game.boats ?? []) as unknown as MinimalBoat[];
-    const turns = game.turns as MinimalTurn[];
-    const completedTurn = turns.find((turn) =>
-      turn.gamePlayerId === gamePlayer.id && turn.turnNumber === game.turnNumber && turn.isCompleted
-    );
-    if (completedTurn && action.type !== "END_TURN" && action.type !== "CANCEL_END_TURN" && action.type !== "SURRENDER_GAME") {
-      return NextResponse.json({ error: "Vous avez déjà terminé votre tour" }, { status: 403 });
-    }
-
-    const artifactResponse = await handleArtifactAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      action,
-      heroInCombatError: HERO_IN_COMBAT_ERROR,
-      addArtifactToBag,
-      canTransferArtifactsBetweenHeroes,
-      equipHeroArtifact,
-      getActionPosition,
-      logPlayerAction,
-      transferHeroArtifact,
-      unequipHeroArtifact,
-      validateAndApplyArtifactApproach,
-    });
-    if (artifactResponse) return artifactResponse;
-
-    const moveHeroResponse = await handleMoveHeroAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      players,
-      gates,
-      action,
-      heroInCombatError: HERO_IN_COMBAT_ERROR,
-      helpers: {
-        getEffectiveGates,
-        validateMovePath,
-        getDefeatedCreatureBanks,
-        findFirstMoveStop,
-        getPathMovementCost,
-        getResourcePileAmount,
-        incrementPlayerResource,
-        resolveDiplomacyOnMonster,
-        findGate,
-        getResourceBuilding,
-        findResourceBuildingOwner,
-        captureGate,
-        applyOwnTownVisitBonuses,
-        logPlayerAction,
-        handleAdventureBuildingVisit,
-      },
-    });
-    if (moveHeroResponse) return moveHeroResponse;
-
-    const boatResponse = await handleBoatAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      boats,
-      players,
-      action,
-      heroInCombatError: HERO_IN_COMBAT_ERROR,
-      helpers: {
-        areAdjacentOrSame,
-        getActionPosition,
-        isOccupiedByAnyHero,
-        logPlayerAction,
-        playerResources,
-      },
-    });
-    if (boatResponse) return boatResponse;
-
-    const adventureResponse = await handleAdventureAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      players,
-      boats,
-      action,
-      heroInCombatError: HERO_IN_COMBAT_ERROR,
-      helpers: {
-        applyAdventureSpell,
-        areAdjacentOrSame,
-        findAdventureBuildingById,
-        handleAdventureBuildingVisit,
-        logPlayerAction,
-        normalizeHeroStatChoice,
-        updatePlayerResources,
-      },
-    });
-    if (adventureResponse) return adventureResponse;
-
-    const captureResponse = await handleCaptureAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      players,
-      gates,
-      action,
-      heroInCombatError: HERO_IN_COMBAT_ERROR,
-      helpers: {
-        areAdjacentOrSame,
-        captureGate,
-        createNeutralTownForMapTile,
-        ensureNeutralTownGarrison,
-        findTownForCapture,
-        getActionPathDestination,
-        getActionPosition,
-        getEffectiveGates,
-        getResourceBuilding,
-        logPlayerAction,
-        validateAndApplyActionPath,
-      },
-    });
-    if (captureResponse) return captureResponse;
-
-    const townResponse = await handleTownAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      action,
-      helpers: {
-        addRecruitGrowth,
-        applyOwnTownVisitBonuses,
-        getArtifactMerchantBuilding,
-        isMissingSpellSchemaError,
-        isTownCoastalForBoats,
-        logPlayerAction,
-        playerResources,
-        rollMageGuildSpells,
-        rollMageGuildSpellsForLevel,
-        rollTownArtifactOffer,
-      },
-    });
-    if (townResponse) return townResponse;
-
-    const armyResponse = await handleArmyAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      action,
-      heroInCombatError: HERO_IN_COMBAT_ERROR,
-      helpers: {
-        addUnitsToHeroArmy,
-        addUnitsToStackList,
-        logPlayerAction,
-        persistHeroArmyDiff,
-        playerResources,
-        removeUnitsFromHeroArmy,
-        removeUnitsFromStackList,
-        updatePlayerResources,
-      },
-    });
-    if (armyResponse) return armyResponse;
-
-    const rewardResponse = await handleRewardAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      action,
-      helpers: {
-        addUnitsToHeroArmy,
-        getCreatureBankStateMap,
-        getLatestMapState,
-        logPlayerAction,
-        normalizeCreatureRewardSelection,
-        playerResources,
-        updatePlayerResources,
-      },
-    });
-    if (rewardResponse) return rewardResponse;
-
-    const garrisonResponse = await handleGarrisonAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      gates,
-      action,
-      helpers: {
-        addUnitsToGateGarrison,
-        addUnitsToHeroArmy,
-        addUnitsToStackList,
-        areAdjacentOrSame,
-        compactGateStackPositions,
-        logPlayerAction,
-        removeUnitsFromHeroArmy,
-        removeUnitsFromStackList,
-      },
-    });
-    if (garrisonResponse) return garrisonResponse;
-
-    const economyResponse = await handleEconomyAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      action,
-      helpers: {
-        addArtifactToBag,
-        getArtifactMerchantBuilding,
-        logPlayerAction,
-        playerResources,
-        removeUnitsFromStackList,
-        updatePlayerResources,
-      },
-    });
-    if (economyResponse) return economyResponse;
-
-    const skillResponse = await handleSkillAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      action,
-      helpers: {
-        canHeroesMeet: canTransferArtifactsBetweenHeroes,
-        logPlayerAction,
-        updatePlayerResources,
-      },
-    });
-    if (skillResponse) return skillResponse;
-
-    const turnResponse = await handleTurnAction({
-      supabase,
-      game,
-      gameId: id,
-      gamePlayer,
-      action,
-      logPlayerAction,
-    });
-    if (turnResponse) return turnResponse;
-
-    return NextResponse.json({ error: "Action inconnue" }, { status: 400 });
+    return result;
   } catch (err) {
     console.error("Action error:", err);
     return NextResponse.json({ error: "Erreur serveur" }, { status: 500 });
   }
+}
+
+async function getTurnNumber(supabase: SupabaseAdminClient, gameId: string) {
+  const { data } = await supabase.from("games").select("turn_number").eq("id", gameId).maybeSingle();
+  return data ? Number(data.turn_number) : null;
+}
+
+async function applyPlayerAction(
+  supabase: SupabaseAdminClient,
+  id: string,
+  user: NonNullable<Awaited<ReturnType<typeof requireCurrentUser>>["user"]>,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw request body, checked by each handler
+  action: any,
+  requestedTurn: number | null,
+): Promise<NextResponse> {
+  const gamePlayer = await getGamePlayer(supabase, id, user.id) as unknown as MinimalPlayer | null;
+  const game = await getGameWithRelations(supabase, id);
+
+  if (!gamePlayer) return NextResponse.json({ error: "Vous n'etes pas dans cette partie" }, { status: 403 });
+  if (!game) return NextResponse.json({ error: "Partie introuvable" }, { status: 404 });
+  if (game.status !== "ACTIVE") return NextResponse.json({ error: "La partie n'est pas active" }, { status: 400 });
+  if (!gamePlayer.isAlive) return NextResponse.json({ error: "Vous avez perdu cette partie" }, { status: 403 });
+
+  // Self-heal games created before the Grail feature (or before its later
+  // tweaks): normalize the Obelisk count (2×–3× players) once, and ensure a
+  // reachable buried tile exists. Guarded by a flag so it runs at most once.
+  {
+    const config = (game.gameConfig as Record<string, unknown> | null) ?? {};
+    const grailDug = Boolean((game.mapState as Record<string, unknown> | null)?.grailFound);
+    const needsObelisks = !config.obelisksNormalized;
+    const needsGrail = !getGrailLocation(game.gameConfig) && !grailDug;
+    if (needsObelisks || needsGrail) {
+      const map = game.mapData as GameMap;
+      const playerCount = Array.isArray(game.players) && game.players.length > 0
+        ? game.players.length
+        : Number(game.maxPlayers ?? 2);
+      if (needsObelisks) normalizeObeliskCount(map, playerCount);
+      // Re-pick the buried tile while healing (only if it has never been dug),
+      // so legacy games also get the reachable-tile guarantee.
+      const grail = grailDug ? getGrailLocation(game.gameConfig) : pickGrailLocation(map);
+      const obelisksTotal = getObeliskIds(map).length;
+      const nextConfig = { ...config, obelisksNormalized: true, obelisksTotal, ...(grail ? { grail } : {}) };
+      await supabase.from("games").update({ game_config: nextConfig, map_data: map }).eq("id", id);
+      (game as { gameConfig?: unknown }).gameConfig = nextConfig;
+    }
+  }
+
+  const devResponse = await handleDevAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    godModeEnabled: Boolean(user.godModeEnabled),
+    action,
+    heroInCombatError: HERO_IN_COMBAT_ERROR,
+    getActionPosition,
+    getLatestMapState,
+    logPlayerAction,
+    updatePlayerResources,
+  });
+  if (devResponse) return devResponse;
+
+  const players = game.players as unknown as Array<{
+    id: string;
+    isAlive: boolean;
+    turnOrder: number;
+    resourceBuildings: MinimalBuilding[];
+    towns: MinimalTown[];
+    heroes?: MinimalHero[];
+  }>;
+  const gates = (game.gates ?? []) as unknown as MinimalGate[];
+  const boats = (game.boats ?? []) as unknown as MinimalBoat[];
+  const turns = game.turns as MinimalTurn[];
+  const completedTurn = turns.find((turn) =>
+    turn.gamePlayerId === gamePlayer.id && turn.turnNumber === game.turnNumber && turn.isCompleted
+  );
+  if (completedTurn && action.type !== "END_TURN" && action.type !== "CANCEL_END_TURN" && action.type !== "SURRENDER_GAME") {
+    return NextResponse.json({ error: "Vous avez déjà terminé votre tour" }, { status: 403 });
+  }
+
+  if (requestedTurn !== null && requestedTurn !== Number(game.turnNumber)) {
+    return NextResponse.json({ success: true });
+  }
+
+  const battleConflict = findBattleConflict(game.combats, gamePlayer, action);
+  if (battleConflict) {
+    const error = battleConflict === "hero" ? HERO_IN_COMBAT_ERROR : "La garnison de ce château est en plein combat.";
+    return NextResponse.json({ error }, { status: 400 });
+  }
+
+  const artifactResponse = await handleArtifactAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    action,
+    heroInCombatError: HERO_IN_COMBAT_ERROR,
+    addArtifactToBag,
+    canTransferArtifactsBetweenHeroes,
+    equipHeroArtifact,
+    getActionPosition,
+    logPlayerAction,
+    transferHeroArtifact,
+    unequipHeroArtifact,
+    validateAndApplyArtifactApproach,
+  });
+  if (artifactResponse) return artifactResponse;
+
+  const moveHeroResponse = await handleMoveHeroAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    players,
+    gates,
+    action,
+    heroInCombatError: HERO_IN_COMBAT_ERROR,
+    helpers: {
+      getEffectiveGates,
+      validateMovePath,
+      getDefeatedCreatureBanks,
+      findFirstMoveStop,
+      getPathMovementCost,
+      getResourcePileAmount,
+      incrementPlayerResource,
+      resolveDiplomacyOnMonster,
+      findGate,
+      getResourceBuilding,
+      findResourceBuildingOwner,
+      captureGate,
+      applyOwnTownVisitBonuses,
+      logPlayerAction,
+      handleAdventureBuildingVisit,
+    },
+  });
+  if (moveHeroResponse) return moveHeroResponse;
+
+  const boatResponse = await handleBoatAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    boats,
+    players,
+    action,
+    heroInCombatError: HERO_IN_COMBAT_ERROR,
+    helpers: {
+      areAdjacentOrSame,
+      getActionPosition,
+      isOccupiedByAnyHero,
+      logPlayerAction,
+      playerResources,
+    },
+  });
+  if (boatResponse) return boatResponse;
+
+  const adventureResponse = await handleAdventureAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    players,
+    boats,
+    action,
+    heroInCombatError: HERO_IN_COMBAT_ERROR,
+    helpers: {
+      applyAdventureSpell,
+      areAdjacentOrSame,
+      findAdventureBuildingById,
+      handleAdventureBuildingVisit,
+      logPlayerAction,
+      normalizeHeroStatChoice,
+      updatePlayerResources,
+    },
+  });
+  if (adventureResponse) return adventureResponse;
+
+  const captureResponse = await handleCaptureAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    players,
+    gates,
+    action,
+    heroInCombatError: HERO_IN_COMBAT_ERROR,
+    helpers: {
+      areAdjacentOrSame,
+      captureGate,
+      createNeutralTownForMapTile,
+      ensureNeutralTownGarrison,
+      findTownForCapture,
+      getActionPathDestination,
+      getActionPosition,
+      getEffectiveGates,
+      getResourceBuilding,
+      logPlayerAction,
+      validateAndApplyActionPath,
+    },
+  });
+  if (captureResponse) return captureResponse;
+
+  const townResponse = await handleTownAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    action,
+    helpers: {
+      addRecruitGrowth,
+      applyOwnTownVisitBonuses,
+      getArtifactMerchantBuilding,
+      isMissingSpellSchemaError,
+      isTownCoastalForBoats,
+      logPlayerAction,
+      playerResources,
+      rollMageGuildSpells,
+      rollMageGuildSpellsForLevel,
+      rollTownArtifactOffer,
+    },
+  });
+  if (townResponse) return townResponse;
+
+  const armyResponse = await handleArmyAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    action,
+    heroInCombatError: HERO_IN_COMBAT_ERROR,
+    helpers: {
+      addUnitsToHeroArmy,
+      addUnitsToStackList,
+      logPlayerAction,
+      persistHeroArmyDiff,
+      playerResources,
+      removeUnitsFromHeroArmy,
+      removeUnitsFromStackList,
+      updatePlayerResources,
+    },
+  });
+  if (armyResponse) return armyResponse;
+
+  const rewardResponse = await handleRewardAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    action,
+    helpers: {
+      addUnitsToHeroArmy,
+      getCreatureBankStateMap,
+      getLatestMapState,
+      logPlayerAction,
+      normalizeCreatureRewardSelection,
+      playerResources,
+      updatePlayerResources,
+    },
+  });
+  if (rewardResponse) return rewardResponse;
+
+  const garrisonResponse = await handleGarrisonAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    gates,
+    action,
+    helpers: {
+      addUnitsToGateGarrison,
+      addUnitsToHeroArmy,
+      addUnitsToStackList,
+      areAdjacentOrSame,
+      compactGateStackPositions,
+      logPlayerAction,
+      removeUnitsFromHeroArmy,
+      removeUnitsFromStackList,
+    },
+  });
+  if (garrisonResponse) return garrisonResponse;
+
+  const economyResponse = await handleEconomyAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    action,
+    helpers: {
+      addArtifactToBag,
+      getArtifactMerchantBuilding,
+      logPlayerAction,
+      playerResources,
+      removeUnitsFromStackList,
+      updatePlayerResources,
+    },
+  });
+  if (economyResponse) return economyResponse;
+
+  const skillResponse = await handleSkillAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    action,
+    helpers: {
+      canHeroesMeet: canTransferArtifactsBetweenHeroes,
+      logPlayerAction,
+      updatePlayerResources,
+    },
+  });
+  if (skillResponse) return skillResponse;
+
+  const turnResponse = await handleTurnAction({
+    supabase,
+    game,
+    gameId: id,
+    gamePlayer,
+    action,
+    logPlayerAction,
+  });
+  if (turnResponse) return turnResponse;
+
+  return NextResponse.json({ error: "Action inconnue" }, { status: 400 });
 }
 
 function playerResources(player: {

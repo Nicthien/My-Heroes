@@ -16,6 +16,7 @@ import type { VictoryCondition } from "@/lib/game/types";
 import { mapLevels, SURFACE_LEVEL } from "@/lib/game/map-levels";
 import { createGamePlayerSetup } from "@/lib/game/server/player-setup";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { buildGameForViewer } from "./[id]/shared";
 import { getGameWithRelations, getProfileName, toGame } from "@/lib/supabase/game-db";
 
 type DbRow = Record<string, unknown>;
@@ -276,7 +277,8 @@ export async function POST(request: Request) {
     await createNeutralTowns(supabase, gameRow.id, mapData);
 
     const game = await getGameWithRelations(supabase, gameRow.id);
-    return NextResponse.json(game, { status: 201 });
+    if (!game) return NextResponse.json({ error: "Partie introuvable" }, { status: 404 });
+    return NextResponse.json(buildGameForViewer(game, user), { status: 201 });
   } catch (error) {
     return apiRouteError("api/games POST", error);
   }

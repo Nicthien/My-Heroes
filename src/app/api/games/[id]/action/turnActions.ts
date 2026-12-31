@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { runAiTurnsUntilHuman } from "@/lib/game/ai/simple-ai";
 import { cancelPlayerTurnCompletion, completePlayerTurn } from "@/lib/game/server/turns";
 import type { MinimalPlayer, SupabaseAdminClient } from "./types";
 
@@ -24,7 +23,6 @@ export async function handleTurnAction({
 }: HandleTurnActionParams) {
   if (action.type === "END_TURN") {
     await completePlayerTurn(supabase, gameId, Number(game.turnNumber), gamePlayer.id);
-    await runAiTurnsUntilHuman(supabase, gameId);
     await logPlayerAction(supabase, game, gameId, gamePlayer, action);
     return NextResponse.json({ success: true });
   }
@@ -41,7 +39,6 @@ export async function handleTurnAction({
       .eq("game_id", gameId)
       .eq("game_player_id", gamePlayer.id);
     await completePlayerTurn(supabase, gameId, Number(game.turnNumber), gamePlayer.id);
-    await runAiTurnsUntilHuman(supabase, gameId);
     await logPlayerAction(supabase, game, gameId, gamePlayer, action);
     return NextResponse.json({ success: true });
   }

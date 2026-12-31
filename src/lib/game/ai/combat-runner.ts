@@ -3,6 +3,8 @@ import { grantMonsterDefeatReward } from "@/lib/game/server/grantMonsterReward";
 import { markHeroCombatSpellCast } from "@/lib/game/combat/spells";
 import type { SiegeState } from "@/lib/game/combat/siege";
 import { evaluateGameLifecycle } from "@/lib/game/server/lifecycle";
+import { withGameLock } from "@/lib/game/server/game-lock";
+import { persistTownSiegeOutcome } from "@/lib/game/server/town-siege";
 import { clearDestroyedWarMachines } from "@/lib/game/server/war-machines";
 import { withSpecialtySkills } from "@/lib/game/specialties";
 import { recordGameAction, recordTownCaptureFromCombat } from "@/lib/game/server/action-log";
@@ -12,7 +14,11 @@ import { toCombat, type SupabaseAdmin } from "@/lib/supabase/game-db";
 import { chooseAiCombatAction, planAiTacticsPlacements } from "./combat-tactics";
 import { chooseAiCombatSpell, executeAiSpellCast, type AiSpellHero } from "./combat-spells";
 
-export async function runAiCombatTurns(supabase: SupabaseAdmin, gameId: string, combatId: string) {
+export function runAiCombatTurns(supabase: SupabaseAdmin, gameId: string, combatId: string) {
+  return withGameLock(gameId, () => playAiCombatTurns(supabase, gameId, combatId));
+}
+
+async function playAiCombatTurns(supabase: SupabaseAdmin, gameId: string, combatId: string) {
   const { data: aiRows, error: aiError } = await supabase
     .from("game_players")
     .select("id")
@@ -317,6 +323,8 @@ export async function persistResolvedCombat(
   combat: {
     game_id: string;
     neutral_army_id: string | null;
+    gate_id?: string | null;
+    map_level?: string | null;
     defender_player_id: string | null;
     attacker_player_id: string;
     attacker_hero_id: string;
@@ -346,6 +354,7 @@ export async function persistResolvedCombat(
 
   // A bought war machine destroyed in the fight is lost and must be re-bought.
   await clearDestroyedWarMachines(supabase, before, after);
+  if (winnerSide) await persistTownSiegeOutcome(supabase, combat, after, winnerSide === "attacker");
 
   if (winnerSide === "attacker") {
     if (combat.neutral_army_id) {

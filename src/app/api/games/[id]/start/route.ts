@@ -11,6 +11,8 @@ import { normalizeVictoryCondition } from "@/lib/game/victory";
 import { GameMap } from "@/lib/game/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getGameWithRelations } from "@/lib/supabase/game-db";
+import { buildGameForViewer } from "../shared";
+import { withGameLock } from "@/lib/game/server/game-lock";
 
 export async function POST(
   request: Request,
@@ -21,6 +23,21 @@ export async function POST(
 
   const { id } = await params;
   const supabase = createAdminClient();
+  const failure = await withGameLock(id, () => startGame(supabase, id, user));
+  if (failure) return failure;
+
+  await runAiTurnsUntilHuman(supabase, id);
+  const game = await getGameWithRelations(supabase, id);
+  if (!game) return NextResponse.json({ error: "Partie introuvable" }, { status: 404 });
+  return NextResponse.json(buildGameForViewer(game, user));
+}
+
+/** Fills the empty seats and opens the game. Resolves to a response only when it cannot go on. */
+async function startGame(
+  supabase: ReturnType<typeof createAdminClient>,
+  id: string,
+  user: { id: string; role?: string | null },
+): Promise<NextResponse | null> {
   const game = await getGameWithRelations(supabase, id);
 
   if (!game) return NextResponse.json({ error: "Partie introuvable" }, { status: 404 });
@@ -32,7 +49,7 @@ export async function POST(
     return NextResponse.json({ error: "Vous n'etes pas dans cette partie" }, { status: 403 });
   }
   if (game.status !== "PENDING") {
-    return NextResponse.json(game);
+    return NextResponse.json(buildGameForViewer(game, user));
   }
   if (!isAdminStarter && currentUserPlayer?.turnOrder !== 0) {
     return NextResponse.json({ error: "Seul le createur peut demarrer la partie" }, { status: 403 });
@@ -129,7 +146,5 @@ export async function POST(
     summary: "La partie demarre.",
     details: { firstPlayerId: firstPlayer.id, playerCount: activePlayers.length },
   });
-  await runAiTurnsUntilHuman(supabase, id);
-  const updatedGame = await getGameWithRelations(supabase, id);
-  return NextResponse.json(updatedGame);
+  return null;
 }

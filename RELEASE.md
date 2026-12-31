@@ -20,13 +20,25 @@ Supabase via one of the options below.
 
 ---
 
-## v1.6.0 - 2026-12-27
+## v1.6.0 - unreleased
 
-- Windows app: online play through the player's own router. Attach
+- Windows app: friends join online from their browser, through the gateway. Without
+  it, a direct link through the player's own router needs the app on both sides. Attach
   `.desktop/package/My-Heroes-1.6.0-Setup.exe` to the GitHub release.
 - Web server: no migration. The site can now present the game and serve as the
   gateway for the app's online games, without a database: see
   [`passerelle/README.md`](passerelle/README.md).
+
+---
+
+## v1.5.1 - 2026-12-31
+
+- Attach `.desktop/package/My-Heroes-1.5.1-Setup.exe` (`npm run desktop:build`)
+  to the GitHub release, then update the file name in both READMEs.
+- Web server: no migration. The game now relies on a single Next.js process
+  (in-process lock per game), so do not run several app containers.
+- Dependencies: Next.js 16.5.3, sharp 0.35, nodemailer 11, imapflow 2.
+- Game changes: see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 

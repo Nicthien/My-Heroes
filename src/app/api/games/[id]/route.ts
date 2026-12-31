@@ -3,7 +3,7 @@ import { requireCurrentUser } from "@/lib/auth";
 import { resumeAiActivityUntilHuman } from "@/lib/game/ai/simple-ai";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getGamePlayer, getGameWithRelations } from "@/lib/supabase/game-db";
-import { buildViewerGrailHint, computeTurnProgressRatio, getAllTileKeys, sanitizeCombatForViewer, sanitizeMapStateForViewer, sanitizePlayerForViewer, stripGrailFromGameConfig } from "./shared";
+import { buildGameForViewer, buildViewerGrailHint, computeTurnProgressRatio, stripGrailFromGameConfig } from "./shared";
 import { enforceTurnTimeout } from "@/lib/game/server/turnTimeout";
 import { computeDbPlayerScore, type DbScorablePlayer } from "@/lib/game/score";
 
@@ -59,25 +59,7 @@ export async function GET(
       viewerMode: "admin",
     });
   }
-  const isSpectator = Boolean(player && !player.isAlive);
-  const allTileKeys = isSpectator ? getAllTileKeys(Number(game.mapWidth ?? 0), Number(game.mapHeight ?? 0)) : [];
-  const filteredGame = {
-    ...game,
-    mapState: sanitizeMapStateForViewer(game.mapState, player?.id),
-    gameConfig: stripGrailFromGameConfig(game.gameConfig),
-    grailHint: buildViewerGrailHint(game, player?.id, isSpectator),
-    players: players.map((item) => ({
-      ...sanitizePlayerForViewer(item, player?.id),
-      score: computeDbPlayerScore(item as unknown as DbScorablePlayer),
-      turnProgressRatio: computeTurnProgressRatio(item, Number(game.turnNumber ?? 0)),
-      exploredTiles: item.id === player?.id ? (isSpectator ? allTileKeys : item.exploredTiles) : [],
-    })),
-    combats: ((game.combats as Array<Record<string, unknown>> | undefined) ?? []).map((combat) =>
-      sanitizeCombatForViewer(combat, player?.id, isSpectator)
-    ),
-  };
-
-  return NextResponse.json(filteredGame);
+  return NextResponse.json(buildGameForViewer(game, user));
 }
 
 function kickAiRunnerForAdminObserver(
@@ -130,7 +112,8 @@ export async function POST(
   if (turnError) return NextResponse.json({ error: turnError.message }, { status: 500 });
 
   const updatedGame = await getGameWithRelations(supabase, id);
-  return NextResponse.json(updatedGame);
+  if (!updatedGame) return NextResponse.json({ error: "Partie introuvable" }, { status: 404 });
+  return NextResponse.json(buildGameForViewer(updatedGame, user));
 }
 
 export async function DELETE(

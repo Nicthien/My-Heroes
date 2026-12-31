@@ -1,3 +1,5 @@
+import { isHeroInActiveCombat } from "@/lib/game/combat/active-heroes";
+import { isTownGarrisonInCombat } from "@/lib/game/server/town-siege";
 import type { SupabaseAdmin } from "@/lib/supabase/game-db";
 import type { AiArmy, AiContext, AiHero, AiTown } from "../types";
 
@@ -15,8 +17,9 @@ export async function executeArmyTransfers(
   context: AiContext,
   championId: string | null,
 ) {
-  const heroes = context.player.heroes ?? [];
-  const towns = context.player.towns ?? [];
+  // Troops already on a battlefield stay there: moving them would duplicate them.
+  const heroes = (context.player.heroes ?? []).filter((hero) => !isHeroInActiveCombat(context.game.combats, hero.id));
+  const towns = (context.player.towns ?? []).filter((town) => !isTownGarrisonInCombat(context.game.combats, town, context.player.id));
 
   // 1) Récupération de garnison : tout héros sur ou adjacent à une ville propre tire les unités de la garnison.
   // Sans ça, les unités recrutées restent en garnison et le héros part trop faible pour battre les gardiens.
@@ -71,7 +74,8 @@ export async function pickupNearbyGarrisonForHero(
 ) {
   const town = (context.player.towns ?? []).find((candidate) =>
     (!townId || candidate.id === townId) &&
-    ADJACENT(hero.x, hero.y, candidate.x, candidate.y)
+    ADJACENT(hero.x, hero.y, candidate.x, candidate.y) &&
+    !isTownGarrisonInCombat(context.game.combats, candidate, context.player.id)
   );
   if (!town) return false;
   return pickupGarrisonToHero(supabase, hero, town, context.posture === "DEFEND");

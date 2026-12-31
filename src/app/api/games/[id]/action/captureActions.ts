@@ -3,8 +3,8 @@ import { isHeroInActiveCombat } from "@/lib/game/combat/active-heroes";
 import { normalizeMapMovement } from "@/lib/game/engine";
 import { applyHeroExperienceGain } from "@/lib/game/server/level-up";
 import { evaluateGameLifecycle } from "@/lib/game/server/lifecycle";
-import { getTownCenterLevel } from "@/lib/game/town-buildings";
-import { BuildingType, type GameMap, type Position } from "@/lib/game/types";
+import { buildTownCaptureUpdate } from "@/lib/game/server/town-siege";
+import { type GameMap, type Position } from "@/lib/game/types";
 import type {
   CaptureTownRow,
   MinimalBuilding,
@@ -181,6 +181,10 @@ export async function handleCaptureAction({
     if (town.isNeutral && (town.neutralGarrison?.length ?? 0) > 0) {
       return NextResponse.json({ error: "Ce château neutre est gardé" }, { status: 400 });
     }
+    // A player's garrison defends its town: the attacker must win a siege first.
+    if (!town.isNeutral && (town.garrison ?? []).some((stack) => stack.count > 0)) {
+      return NextResponse.json({ error: "Ce château est gardé par sa garnison" }, { status: 400 });
+    }
 
     const mapData = normalizeMapMovement(game.mapData as GameMap);
     const movement = await helpers.validateAndApplyActionPath({
@@ -193,23 +197,9 @@ export async function handleCaptureAction({
     });
     if (!movement.ok) return NextResponse.json({ error: movement.error }, { status: 400 });
 
-    const capturedBuildings = (town.buildings ?? []) as string[];
-    const hasAnotherCapitol = gamePlayer.towns.some((item) => (item.buildings ?? []).includes(BuildingType.CAPITOL));
-    const townOwnershipUpdate: Record<string, unknown> = {
-      game_player_id: gamePlayer.id,
-      is_neutral: false,
-      neutral_garrison: [],
-    };
-    if (hasAnotherCapitol && capturedBuildings.includes(BuildingType.CAPITOL)) {
-      const demotedBuildings = capturedBuildings
-        .filter((item) => item !== BuildingType.CAPITOL)
-        .concat(capturedBuildings.includes(BuildingType.CITY_HALL) ? [] : [BuildingType.CITY_HALL]);
-      townOwnershipUpdate.buildings = demotedBuildings;
-      townOwnershipUpdate.level = getTownCenterLevel(demotedBuildings);
-    }
     await supabase
       .from("towns")
-      .update(townOwnershipUpdate)
+      .update(buildTownCaptureUpdate(town.buildings ?? [], gamePlayer.id, gamePlayer.towns))
       .eq("id", town.id);
     await applyHeroExperienceGain(supabase, gameId, hero.id, hero.experience + 250);
     await evaluateGameLifecycle(supabase, gameId);

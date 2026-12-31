@@ -28,6 +28,8 @@ import {
   PendingCreatureBankReward,
 } from "@/lib/game/creature-banks";
 import { evaluateGameLifecycle } from "@/lib/game/server/lifecycle";
+import { withGameLock } from "@/lib/game/server/game-lock";
+import { persistTownSiegeOutcome } from "@/lib/game/server/town-siege";
 import { clearDestroyedWarMachines } from "@/lib/game/server/war-machines";
 import { CombatBoardUnit, CombatSideStatsSnapshot, CombatSummary, CombatTerrainFeature, GameMap, Resources, UnitType } from "@/lib/game/types";
 import { getMapLayer, normalizeMapLevel } from "@/lib/game/map-levels";
@@ -78,6 +80,16 @@ export async function POST(
 
   const { id, combatId } = await params;
   const action = await request.json();
+  return withGameLock(id, () => playCombatAction(id, combatId, user, action));
+}
+
+async function playCombatAction(
+  id: string,
+  combatId: string,
+  user: NonNullable<Awaited<ReturnType<typeof requireCurrentUser>>["user"]>,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw request body, checked field by field below
+  action: any,
+) {
   const supabase = createAdminClient();
   const { data: game, error: gameError } = await supabase
     .from("games")
@@ -263,7 +275,7 @@ export async function POST(
     if (!spell || spell.context !== "combat") return NextResponse.json({ error: "Sort de combat invalide" }, { status: 400 });
     // The infinite-mana dev cheat also grants every spell: skip the spell-book and
     // known-spell gates so any spell is castable on the selected hero.
-    const hasDevInfiniteMana = action.devInfiniteManaHeroId === caster.heroId;
+    const hasDevInfiniteMana = Boolean(user.godModeEnabled) && action.devInfiniteManaHeroId === caster.heroId;
     if (!hasDevInfiniteMana && caster.hero.has_spell_book === false) return NextResponse.json({ error: "Ce héros n'a pas de livre de sorts" }, { status: 400 });
     if (!hasDevInfiniteMana && !heroKnowsSpell({ knownSpellIds: caster.hero.known_spells ?? null }, spell.id)) {
       return NextResponse.json({ error: "Sort inconnu" }, { status: 400 });
@@ -670,7 +682,7 @@ export async function POST(
     });
   }
   if (result) {
-    await persistResolvedCombat(supabase, combat, initialUnits, execution.units, execution.result);
+    await persistResolvedCombat(supabase, combat, initialUnits, unitsAfterTowers, execution.result);
     await evaluateGameLifecycle(supabase, id);
   }
   // Persiste les coûts en mana des sorts IA lancés pendant ce tour.
@@ -860,6 +872,11 @@ async function resolveSurrenderNegotiation(params: {
     attacker_hero_id: string;
     defender_hero_id: string | null;
     game_id: string;
+    neutral_army_id?: string | null;
+    gate_id?: string | null;
+    x: number;
+    y: number;
+    map_level?: string | null;
     round?: number | null;
     current_unit_id?: string | null;
     action_log?: string[] | null;
@@ -942,6 +959,11 @@ async function applyCombatConcession(params: {
     attacker_hero_id: string;
     defender_hero_id?: string | null;
     game_id: string;
+    neutral_army_id?: string | null;
+    gate_id?: string | null;
+    x: number;
+    y: number;
+    map_level?: string | null;
     round?: number | null;
     current_unit_id?: string | null;
     action_log?: string[] | null;
@@ -1022,6 +1044,11 @@ async function applyCombatConcession(params: {
     defender_player_id: params.combat.defender_player_id ?? null,
     attacker_hero_id: params.combat.attacker_hero_id,
     defender_hero_id: params.combat.defender_hero_id ?? null,
+    neutral_army_id: params.combat.neutral_army_id,
+    gate_id: params.combat.gate_id,
+    x: params.combat.x,
+    y: params.combat.y,
+    map_level: params.combat.map_level,
   }, initialUnits, persistenceAfterUnits, {
     concedingSide: params.concedingSide,
     concedingHeroId: params.concedingHeroId,
@@ -1462,6 +1489,7 @@ async function persistResolvedCombat(
 
   // A bought war machine destroyed in the fight is lost and must be re-bought.
   await clearDestroyedWarMachines(supabase, before, after);
+  if (winnerSide) await persistTownSiegeOutcome(supabase, combat, after, winnerSide === "attacker");
 
   if (winnerSide === "attacker") {
     if (combat.neutral_army_id) {
@@ -1564,6 +1592,11 @@ async function persistConcededCombat(
     defender_player_id: string | null;
     attacker_hero_id: string;
     defender_hero_id: string | null;
+    neutral_army_id?: string | null;
+    gate_id?: string | null;
+    x: number;
+    y: number;
+    map_level?: string | null;
   },
   before: CombatBoardUnit[],
   after: CombatBoardUnit[],
@@ -1577,6 +1610,8 @@ async function persistConcededCombat(
   }
 ) {
   await persistCombatUnitCounts(supabase, before, after);
+  // Attackers only fled from the walls: the garrison keeps its losses.
+  await persistTownSiegeOutcome(supabase, combat, after, false);
   if (!options.preserveArmy) {
     await supabase.from("armies").delete().eq("hero_id", options.concedingHeroId);
   }

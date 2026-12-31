@@ -7,6 +7,26 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+## [1.6.0] - 2026-12-27
+
+Invitez vos amis par Internet avec un simple lien.
+
+### Ajouté
+
+- **Jouer par Internet** — l'application Windows donne un lien à envoyer à vos
+  amis. Ils jouent dans leur navigateur, sans rien installer, et vous n'avez
+  rien à régler sur votre box. La partie reste sur votre PC, et l'accès se
+  referme quand vous quittez le jeu.
+- **Lien direct** — sans passerelle, ou par choix, vos amis entrent directement
+  sur votre PC avec My Heroes installé. La connexion est chiffrée.
+- **Ouvrir dans l'application Windows** — un ami passe de son navigateur à
+  l'application en gardant sa place.
+
+### Modifié
+
+- **Nouvelle partie** — sous Windows, le jeu propose Solo, Même réseau ou Par
+  Internet.
+
 ## [1.5.0] - 2026-12-27
 
 My Heroes s'installe sur Windows et se joue sans serveur, avec une campagne

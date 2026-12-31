@@ -311,6 +311,9 @@ export function createGateway({ database, jwtSecret, restPort, appUrl, tempDir }
       if (route === "GET /local/friends") return send(200, server.friends.state(), cors);
       if (route === "POST /local/friends/open") return send(200, await server.friends.setOpen(true), cors);
       if (route === "POST /local/friends/close") return send(200, await server.friends.setOpen(false), cors);
+      if (route === "POST /local/friends/internet/open") return send(200, await server.friends.openInternet(), cors);
+      if (route === "POST /local/friends/internet/direct") return send(200, await server.friends.openDirect(), cors);
+      if (route === "POST /local/friends/internet/close") return send(200, await server.friends.closeInternet(), cors);
       if (route === "POST /local/friends/renew") return send(200, await server.friends.renew(), cors);
       return send(404, { error: "Not found" }, cors);
     }

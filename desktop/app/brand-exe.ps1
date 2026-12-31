@@ -29,7 +29,7 @@ public static class Brand {
     FreeLibrary(m);
     foreach (var n in names) groups.Add(Marshal.StringToHGlobalUni(n));
     if (groups.Count == 0) throw new Exception("no icon to replace");
-    var v = version.Split('.'); uint ms = (uint.Parse(v[0]) << 16) | uint.Parse(v[1]), ls = uint.Parse(v[2]) << 16;
+    var v = version.Split('-')[0].Split('.'); uint ms = (uint.Parse(v[0]) << 16) | uint.Parse(v[1]), ls = uint.Parse(v[2]) << 16;
     var f = new MemoryStream(); var fw = new BinaryWriter(f);
     foreach (var x in new uint[] { 0xFEEF04BD, 0x10000, ms, ls, ms, ls, 0x3F, 0, 0x40004, 1, 0, 0, 0 }) fw.Write(x);
     var info = Block("VS_VERSION_INFO", f.ToArray(), 52, false,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import AuthFrame, { authErrorClass, authInputClass, authLabelClass, authPrimaryButtonClass } from "@/components/auth/AuthFrame";
 import LanguageSelect from "@/components/i18n/LanguageSelect";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -14,6 +14,8 @@ const ERRORS: Record<string, TranslationKey> = {
   too_many: "invitation.error.tooMany",
 };
 
+const noSubscription = () => () => {};
+
 export function InvitationForm({ invitationCode }: { invitationCode: string }) {
   const { t, locale, setLocale } = useI18n();
   const [code, setCode] = useState(invitationCode);
@@ -21,6 +23,9 @@ export function InvitationForm({ invitationCode }: { invitationCode: string }) {
   const [secret, setSecret] = useState("");
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<TranslationKey | null>(null);
+
+  // Until the page has loaded, the button would only send the browser back here with an empty form.
+  const ready = useSyncExternalStore(noSubscription, () => true, () => false);
 
   const join = async (event: FormEvent) => {
     event.preventDefault();
@@ -65,7 +70,7 @@ export function InvitationForm({ invitationCode }: { invitationCode: string }) {
           <input id="invitation-secret" type="password" value={secret} onChange={(event) => setSecret(event.target.value)} className={authInputClass} autoComplete="current-password" minLength={4} required />
           <p className="mt-1 text-xs leading-5 text-amber-100/60">{t("invitation.secretHint")}</p>
         </div>
-        <button type="submit" disabled={joining} className={authPrimaryButtonClass}>
+        <button type="submit" disabled={joining || !ready} className={authPrimaryButtonClass}>
           {joining ? t("invitation.joining") : t("invitation.join")}
         </button>
       </form>

@@ -1,13 +1,23 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { LandingPage } from "@/components/landing/LandingPage";
 import { redirectToLocalSession } from "@/lib/config/localMode";
-import { getSiteUrl } from "@/lib/seo/site";
+import { isShowcase } from "@/lib/config/supabaseEnv";
+import { DOWNLOAD_PAGE, getSiteUrl } from "@/lib/seo/site";
 
-const title = "My Heroes — Jeu de stratégie fantasy gratuit en ligne";
-const description =
-  "Explorez un monde fantasy, développez vos villes, recrutez des héros et remportez des combats tactiques au tour par tour dans votre navigateur.";
+const ONLINE = {
+  title: "My Heroes — Jeu de stratégie fantasy gratuit en ligne",
+  description:
+    "Explorez un monde fantasy, développez vos villes, recrutez des héros et remportez des combats tactiques au tour par tour dans votre navigateur.",
+};
+const WINDOWS = {
+  title: "My Heroes — Jeu de stratégie fantasy gratuit pour Windows",
+  description:
+    "Explorez un monde fantasy, développez vos villes, recrutez des héros et remportez des combats tactiques au tour par tour, seul ou avec vos amis.",
+};
+const getTexts = () => (isShowcase() ? WINDOWS : ONLINE);
 
-export const metadata: Metadata = {
+const buildMetadata = ({ title, description }: typeof ONLINE): Metadata => ({
   title,
   description,
   alternates: {
@@ -39,9 +49,15 @@ export const metadata: Metadata = {
     description,
     images: ["/assets/banners/my-heroes-banner.png"],
   },
-};
+});
 
-const structuredData = {
+/** Read at runtime: the same build serves the online game and the site that only presents it. */
+export async function generateMetadata(): Promise<Metadata> {
+  await connection();
+  return buildMetadata(getTexts());
+}
+
+const buildStructuredData = ({ description }: typeof ONLINE) => ({
   "@context": "https://schema.org",
   "@graph": [
     {
@@ -59,8 +75,9 @@ const structuredData = {
       url: getSiteUrl("/"),
       image: getSiteUrl("/assets/covers/my-heroes-cover.png"),
       genre: ["Stratégie", "Fantasy", "Tour par tour", "Tactique"],
-      gamePlatform: "Navigateur Web",
-      operatingSystem: "Tout système avec un navigateur moderne",
+      gamePlatform: isShowcase() ? "PC" : "Navigateur Web",
+      operatingSystem: isShowcase() ? "Windows 10, Windows 11" : "Tout système avec un navigateur moderne",
+      ...(isShowcase() ? { downloadUrl: DOWNLOAD_PAGE } : {}),
       inLanguage: ["fr", "en"],
       publisher: {
         "@type": "Organization",
@@ -79,7 +96,7 @@ const structuredData = {
       ],
     },
   ],
-};
+});
 
 export default async function HomePage() {
   await redirectToLocalSession();
@@ -88,9 +105,9 @@ export default async function HomePage() {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(buildStructuredData(getTexts())).replace(/</g, "\\u003c") }}
       />
-      <LandingPage />
+      <LandingPage downloadUrl={isShowcase() ? process.env.DOWNLOAD_URL || DOWNLOAD_PAGE : undefined} />
     </>
   );
 }

@@ -20,6 +20,16 @@ Supabase via one of the options below.
 
 ---
 
+## v1.6.0 - 2026-12-27
+
+- Windows app: online play through the player's own router. Attach
+  `.desktop/package/My-Heroes-1.6.0-Setup.exe` to the GitHub release.
+- Web server: no migration. The site can now present the game and serve as the
+  gateway for the app's online games, without a database: see
+  [`passerelle/README.md`](passerelle/README.md).
+
+---
+
 ## v1.5.0 - 2026-12-27
 
 - First Windows release: attach `.desktop/package/My-Heroes-1.5.0-Setup.exe`

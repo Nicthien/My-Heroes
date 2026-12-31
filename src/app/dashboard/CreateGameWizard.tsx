@@ -44,6 +44,8 @@ export interface CreateGameWizardProps {
   /** Null until the player has chosen; admins only make games for others. */
   mode: GameMode | null;
   onModeChange: (mode: GameMode | null) => void;
+  /** Windows app: this PC receives the other players. */
+  hostsGames: boolean;
   isAdmin: boolean;
   userName?: string | null;
 
@@ -111,6 +113,7 @@ export function CreateGameWizard(props: CreateGameWizardProps) {
     onStepChange,
     mode,
     onModeChange,
+    hostsGames,
     isAdmin,
     userName,
     gameName,
@@ -191,7 +194,7 @@ export function CreateGameWizard(props: CreateGameWizardProps) {
 
         {showModeStep ? (
           <>
-            <GameModeSelect onSelect={onModeChange} />
+            <GameModeSelect onSelect={onModeChange} hostsGames={hostsGames} />
             <div className="flex justify-end pt-4">
               <button onClick={close} className={SECONDARY_BUTTON}>
                 {t("common.cancel")}
@@ -557,7 +560,7 @@ export function CreateGameWizard(props: CreateGameWizardProps) {
                   {t("common.cancel")}
                 </button>
                 <button onClick={onCreate} disabled={creating} data-testid="create-game-submit" className={PRIMARY_BUTTON}>
-                  {creating ? t("create.creating") : isAdmin || mode === "multi" ? t("create.create") : t("create.start")}
+                  {creating ? t("create.creating") : isAdmin || mode !== "solo" ? t("create.create") : t("create.start")}
                 </button>
               </div>
             </div>

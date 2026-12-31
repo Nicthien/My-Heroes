@@ -92,8 +92,9 @@ async function loadSecrets(dataDir) {
 /**
  * `onCrash` is told when a server stops by itself after a successful start.
  * `onFriends` is told when the game opens to friends or closes.
+ * `network` replaces the router and the address servers in checks.
  * @param {{ dataDir: string, runtimeDir?: string, appDir?: string, port?: number,
- *   onCrash?: (name: string, code: number | null) => void, onFriends?: (open: boolean) => void }} options
+ *   onCrash?: (name: string, code: number | null) => void, onFriends?: (open: boolean) => void, network?: object }} options
  */
 export async function startStack({
   dataDir,
@@ -102,6 +103,7 @@ export async function startStack({
   port,
   onCrash,
   onFriends,
+  network,
 }) {
   const unlock = await lockDataDir(dataDir);
   await mkdir(join(dataDir, "logs"), { recursive: true });
@@ -194,7 +196,7 @@ export async function startStack({
     });
     await waitForHttp(url, app, "My Heroes");
     gateway.friends = await createFriends({
-      dataDir, appPort, sessionUrl: startUrl, joinAsFriend: gateway.joinAsFriend, sessionCookies, onChange: onFriends,
+      dataDir, appPort, sessionUrl: startUrl, joinAsFriend: gateway.joinAsFriend, sessionCookies, onChange: onFriends, network,
     });
     closers.push(() => gateway.friends.close());
     running = true;

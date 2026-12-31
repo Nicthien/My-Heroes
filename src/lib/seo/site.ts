@@ -1,4 +1,6 @@
-const DEFAULT_SITE_ORIGIN = "https://myheroes.nthstudio.eu";
+export const DEFAULT_SITE_ORIGIN = "https://myheroes.nthstudio.eu";
+/** Where the Windows installer is published. */
+export const DOWNLOAD_PAGE = "https://github.com/Nicthien/My-Heroes/releases/latest";
 
 function normalizeOrigin(value: string | undefined): string | null {
   const candidate = value?.trim();

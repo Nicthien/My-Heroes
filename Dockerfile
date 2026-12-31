@@ -46,6 +46,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 # runner, the migration SQL, and the dependency-free `postgres` driver.
 COPY --from=builder --chown=nextjs:nodejs /app/docker-entrypoint.mjs ./docker-entrypoint.mjs
 COPY --from=builder --chown=nextjs:nodejs /app/scripts/migrate-db.mjs ./scripts/migrate-db.mjs
+# Public site + gateway instead of the online game: see passerelle/README.md.
+COPY --from=builder --chown=nextjs:nodejs /app/passerelle ./passerelle
 COPY --from=builder --chown=nextjs:nodejs /app/supabase/migrations ./supabase/migrations
 COPY --from=deps --chown=nextjs:nodejs /app/node_modules/postgres ./node_modules/postgres
 

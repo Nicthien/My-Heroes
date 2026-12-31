@@ -53,8 +53,13 @@ const guideLinks = [
   { href: "/guide/carte", label: "landing.guideMap", icon: "🧭" },
 ] as const;
 
-export function LandingPage() {
+/** `downloadUrl` is set where only the Windows app is offered; otherwise the game is played online. */
+export function LandingPage({ downloadUrl }: { downloadUrl?: string }) {
   const { locale, setLocale, t } = useI18n();
+  const playUrl = downloadUrl ?? "/auth/login";
+  const badges = downloadUrl
+    ? (["landing.badgeFree", "landing.badgeOffline", "landing.badgeFriends"] as const)
+    : (["landing.badgeFree", "landing.badgeBrowser", "landing.badgeGuest"] as const);
   const [selectedScreenshot, setSelectedScreenshot] = useState<(typeof screenshots)[number] | null>(null);
 
   useEffect(() => {
@@ -78,8 +83,8 @@ export function LandingPage() {
             <Link href="/guide" className="hidden rounded-md px-3 py-2 text-sm font-bold text-amber-100/75 transition hover:text-amber-100 sm:block">
               {t("landing.navGuide")}
             </Link>
-            <Link href="/auth/login" className="rounded-md border border-amber-400/65 bg-amber-800/60 px-3 py-2 text-sm font-black text-amber-50 transition hover:bg-amber-700/70 sm:px-4">
-              {t("landing.navPlay")}
+            <Link href={playUrl} className="rounded-md border border-amber-400/65 bg-amber-800/60 px-3 py-2 text-sm font-black text-amber-50 transition hover:bg-amber-700/70 sm:px-4">
+              {t(downloadUrl ? "landing.downloadNav" : "landing.navPlay")}
             </Link>
             <LanguageSelect value={locale} onChange={setLocale} compactOnMobile />
           </div>
@@ -101,7 +106,7 @@ export function LandingPage() {
           <div className="max-w-3xl">
             <div className="mb-4 flex items-center gap-3 text-xs font-black uppercase tracking-[0.24em] text-amber-300/85">
               <FleurDeLis className="h-4 w-4" />
-              <span>{t("landing.eyebrow")}</span>
+              <span>{t(downloadUrl ? "landing.downloadEyebrow" : "landing.eyebrow")}</span>
             </div>
             <h1 className={`text-balance text-5xl font-black leading-[0.95] sm:text-6xl lg:text-7xl ${goldText}`}>
               My Heroes
@@ -110,18 +115,19 @@ export function LandingPage() {
               {t("landing.title")}
             </h2>
             <p className="mt-5 max-w-2xl text-base font-semibold leading-7 text-amber-100/78 sm:text-lg">
-              {t("landing.body")}
+              {t(downloadUrl ? "landing.downloadBody" : "landing.body")}
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Link href="/auth/login" className="rounded-md border border-amber-300/70 bg-gradient-to-b from-amber-500 to-amber-800 px-6 py-3.5 text-center text-sm font-black uppercase tracking-wide text-white shadow-[0_14px_32px_rgba(0,0,0,0.38)] transition hover:from-amber-400 hover:to-amber-700">
-                {t("landing.playCta")}
+              <Link href={playUrl} className="rounded-md border border-amber-300/70 bg-gradient-to-b from-amber-500 to-amber-800 px-6 py-3.5 text-center text-sm font-black uppercase tracking-wide text-white shadow-[0_14px_32px_rgba(0,0,0,0.38)] transition hover:from-amber-400 hover:to-amber-700">
+                {t(downloadUrl ? "landing.downloadCta" : "landing.playCta")}
               </Link>
               <Link href="/guide" className="rounded-md border border-amber-600/55 bg-black/45 px-6 py-3.5 text-center text-sm font-black uppercase tracking-wide text-amber-100 transition hover:border-amber-300/70 hover:bg-black/65">
                 {t("landing.guideCta")}
               </Link>
             </div>
+            {downloadUrl && <p className="mt-3 max-w-2xl text-xs leading-5 text-amber-100/60">{t("landing.downloadHint")}</p>}
             <ul className="mt-6 flex flex-wrap gap-2" aria-label="Avantages">
-              {(["landing.badgeFree", "landing.badgeBrowser", "landing.badgeGuest"] as const).map((key) => (
+              {badges.map((key) => (
                 <li key={key} className="rounded-full border border-emerald-500/35 bg-emerald-950/35 px-3 py-1 text-xs font-bold text-emerald-100/85">
                   ✓ {t(key)}
                 </li>
@@ -151,7 +157,7 @@ export function LandingPage() {
             <article key={feature.title} className="rounded-lg border border-amber-800/35 bg-gradient-to-b from-amber-950/25 to-black/30 p-5 shadow-xl shadow-black/20">
               <div className="text-3xl" aria-hidden="true">{feature.icon}</div>
               <h3 className="mt-4 text-lg font-black text-amber-100">{t(feature.title)}</h3>
-              <p className="mt-2 text-sm font-medium leading-6 text-amber-100/65">{t(feature.body)}</p>
+              <p className="mt-2 text-sm font-medium leading-6 text-amber-100/65">{t(downloadUrl && feature.body === "landing.featureOnlineBody" ? "landing.downloadOnlineBody" : feature.body)}</p>
             </article>
           ))}
         </div>

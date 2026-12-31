@@ -8,7 +8,7 @@ game rule, screen or AI of its own: change the game in `src/`, then rebuild.
 | Window, waiting screen, installer | `app/` |
 | Local servers (PostgreSQL, PostgREST, sign-in, game) | `stack.mjs`, `database.mjs`, `gateway.mjs` |
 | Saves | `saves.mjs` |
-| Games opened to friends | `friends.mjs`, player's guide in `JOUER-ENTRE-AMIS.md` |
+| Games opened to friends | `friends.mjs`, `relay.mjs` (calls the [gateway](../passerelle/README.md)), `router.mjs` (UPnP), `certificate.mjs`, player's guide in `JOUER-ENTRE-AMIS.md` |
 
 ## Build
 
@@ -39,6 +39,9 @@ from `package.json`. Needed once in `.desktop/` (ignored by git):
 | `npx tsx desktop/campaign-check.mjs` | campaign missions, starting bonuses, victory, and every kind of quest on the local database |
 | `node desktop/saves-check.mjs` | saves, restore, crash and power cut |
 | `node desktop/friends-check.mjs` | two players, closed doors, restart. Needs a network |
+| `node desktop/router-check.mjs` | opening and closing a port, on a pretend router |
+| `node desktop/relay-check.mjs` | online play through a gateway started on this PC, its traffic and memory |
+| `node desktop/internet-check.mjs` | online play by direct link, and what a stranger can reach. Opens nothing to the Internet |
 | `node desktop/app/check.mjs` | the packaged app: launch, isolation, close, kill |
 | `node desktop/app/installer-check.mjs` | install, update, uninstall. Refuses to run where the game is installed |
 

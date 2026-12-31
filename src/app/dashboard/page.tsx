@@ -56,6 +56,7 @@ import type { LeaderboardEntry } from "@/app/api/leaderboard/route";
 import { isLocalFriend, isLocalMode } from "@/lib/config/supabaseEnv";
 import { LocalFriends } from "./LocalFriends";
 import { JoinFriend } from "./JoinFriend";
+import { OpenInApp } from "./OpenInApp";
 import type { GameMode } from "./GameModeSelect";
 import { fetchLocalService } from "./localService";
 import { LocalSaves } from "./LocalSaves";
@@ -599,7 +600,7 @@ function DashboardContent() {
       try {
         // Either request may fail: the game then opens on its waiting room, which offers the same button.
         const ready = gameMode === "solo" ? await fetchWithAuth(`/api/games/${game.id}/start`, { method: "POST" })
-          : gameMode === "multi" && localMode && !localFriend ? await fetchLocalService("/friends/open", { method: "POST" })
+          : gameMode && localMode && !localFriend ? await fetchLocalService(gameMode === "internet" ? "/friends/internet/open" : "/friends/open", { method: "POST" })
           : null;
         if (ready && !ready.ok) console.error(`${gameMode} game not ready: ${ready.status}`);
       } catch (readyError) {
@@ -756,6 +757,7 @@ function DashboardContent() {
               <p className="text-sm uppercase tracking-wider text-amber-200/70 mt-1">
                 {t("dashboard.welcome", { name: session?.user?.name ?? "" })}
               </p>
+              <OpenInApp className="mt-3" />
             </div>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:flex sm:gap-3">
@@ -1081,6 +1083,7 @@ function DashboardContent() {
             onStepChange={setCreateStep}
             mode={gameMode}
             onModeChange={setGameMode}
+            hostsGames={localMode && !localFriend}
             isAdmin={isAdmin}
             userName={session?.user?.name}
             gameName={gameName}

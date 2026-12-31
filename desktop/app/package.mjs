@@ -174,7 +174,7 @@ function buildInstaller() {
   ].join("\r\n")}\r\n`);
   const setup = join(work, "package", `My-Heroes-${version}-Setup.exe`);
   const size = Math.round(walk(out).reduce((sum, file) => sum + statSync(file).size, 0) / 1024);
-  execFileSync(join(runtime, "nsis", "nsis-3.13", "makensis.exe"), ["/V2", "/INPUTCHARSET", "UTF8", `/DVERSION=${version}`, `/DSOURCE=${out}`,
+  execFileSync(join(runtime, "nsis", "nsis-3.13", "makensis.exe"), ["/V2", "/INPUTCHARSET", "UTF8", `/DVERSION=${version}`, `/DNUMBERS=${version.split("-")[0]}`, `/DSOURCE=${out}`,
     `/DREMOVE=${join(work, "package", "remove.nsh")}`, `/DICON=${join(work, "package", "icon.ico")}`, `/DSETUP=${setup}`, `/DSIZE=${size}`,
     join(import.meta.dirname, "installer.nsi")], { stdio: "inherit" });
   step(`${setup}: ${Math.round(statSync(setup).size / 1024 / 1024)} MB, ${Math.round(size / 1024)} MB installed, ${files.length} files`);

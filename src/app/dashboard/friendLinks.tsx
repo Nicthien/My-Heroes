@@ -4,8 +4,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { fetchLocalService, localButtonClass } from "./localService";
 
-type FriendLink = { kind: "local" | "remote" | "other"; name: string; url: string };
-type FriendsState = { open: boolean; links: FriendLink[] };
+type FriendLink = { kind: "local" | "remote" | "other" | "internet" | "direct"; name: string; url: string };
+type InternetState = { status: "closed" } | {
+  status: "opening" | "open";
+  /** Through the gateway: opens in any browser. */
+  relayLink: string | null;
+  relayLost: boolean;
+  /** Straight to this PC: needs My Heroes on the other side. */
+  direct: boolean;
+  link: string | null;
+  reason: "no_router" | "refused" | "second_router" | "shared" | "no_address" | null;
+  port: number;
+  localAddress: string | null;
+};
+type FriendsState = { open: boolean; links: FriendLink[]; internet?: InternetState };
 
 export const friendInputClass =
   "min-w-0 flex-1 rounded-md border border-amber-700/50 bg-stone-950/70 p-2 text-sm text-amber-100 placeholder:text-amber-200/30 focus:border-amber-400 focus:outline-none";
@@ -31,7 +43,15 @@ export function useFriendsAccess() {
     });
   }, [call, t]);
 
-  const change = async (path: "/open" | "/close" | "/renew") => {
+  // The gateway or the router takes a few seconds to answer, and the gateway may be lost later.
+  const refreshMs = state?.internet?.status === "opening" ? 1000 : state?.internet?.status === "open" ? 15_000 : 0;
+  useEffect(() => {
+    if (!refreshMs) return;
+    const timer = window.setInterval(() => void call().catch(console.error), refreshMs);
+    return () => window.clearInterval(timer);
+  }, [refreshMs, call]);
+
+  const change = async (path: "/open" | "/close" | "/renew" | "/internet/open" | "/internet/direct" | "/internet/close") => {
     setBusy(true);
     setError("");
     try {
@@ -47,6 +67,7 @@ export function useFriendsAccess() {
     open: state?.open ?? null,
     mainLinks: state?.links.filter(({ kind }) => kind !== "other") ?? [],
     otherLinks: state?.links.filter(({ kind }) => kind === "other") ?? [],
+    internet: state?.internet ?? null,
     busy, error, setError, change,
   };
 }
@@ -70,14 +91,14 @@ export function FriendLinkRow({ link: { url, kind, name } }: { link: FriendLink 
   return (
     <div className="mt-3">
       <div className="mb-1 text-xs font-bold uppercase tracking-wider text-amber-200/80">
-        {kind === "local" ? t("friends.linkLocal") : kind === "remote" ? t("friends.linkRemote") : name}
+        {kind === "local" ? t("friends.linkLocal") : kind === "remote" ? t("friends.linkRemote") : kind === "internet" ? t("friends.linkInternet") : kind === "direct" ? t("friends.linkDirect") : name}
       </div>
       <div className="flex flex-wrap gap-2">
         <input
           ref={input}
           readOnly
           value={url}
-          aria-label={kind === "remote" ? t("friends.linkRemote") : t("friends.linkLocal")}
+          aria-label={t(kind === "remote" ? "friends.linkRemote" : kind === "internet" ? "friends.linkInternet" : kind === "direct" ? "friends.linkDirect" : "friends.linkLocal")}
           data-testid={`friends-link-${kind}`}
           onFocus={(event) => event.target.select()}
           className={friendInputClass}

@@ -8,6 +8,7 @@ SetCompressor zlib
 !define MUI_UNICON "${ICON}"
 !define PROGRAM "My Heroes.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\MyHeroes"
+!define LINK_KEY "Software\Classes\myheroes"
 !define DATA "$LOCALAPPDATA\My Heroes\donnees"
 
 !include "MUI2.nsh"
@@ -20,7 +21,7 @@ OutFile "${SETUP}"
 InstallDir "$LOCALAPPDATA\Programs\My Heroes"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 BrandingText "My Heroes ${VERSION}"
-VIProductVersion "${VERSION}.0"
+VIProductVersion "${NUMBERS}.0"
 VIAddVersionKey "ProductName" "My Heroes"
 VIAddVersionKey "CompanyName" "NTH Studio"
 VIAddVersionKey "FileDescription" "My Heroes"
@@ -113,6 +114,11 @@ Section
   File /r "${SOURCE}\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\My Heroes.lnk" "$INSTDIR\${PROGRAM}"
+  ; Invitations open the game. After "--", nothing in a link can be taken for an option.
+  WriteRegStr HKCU "${LINK_KEY}" "" "URL:My Heroes"
+  WriteRegStr HKCU "${LINK_KEY}" "URL Protocol" ""
+  WriteRegStr HKCU "${LINK_KEY}\DefaultIcon" "" '"$INSTDIR\${PROGRAM}",0'
+  WriteRegStr HKCU "${LINK_KEY}\shell\open\command" "" '"$INSTDIR\${PROGRAM}" -- "%1"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "My Heroes"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "NTH Studio"
@@ -139,6 +145,7 @@ Section "Uninstall"
   ${If} ${Errors}
     Delete "$SMPROGRAMS\My Heroes.lnk"
     Delete "$DESKTOP\My Heroes.lnk"
+    DeleteRegKey HKCU "${LINK_KEY}"
     DeleteRegKey HKCU "${UNINSTALL_KEY}"
     MessageBox MB_ICONINFORMATION "$(GAMES_KEPT)" /SD IDOK
   ${EndIf}

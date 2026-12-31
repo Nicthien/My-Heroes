@@ -3,6 +3,8 @@
 // src/lib/auth/seedAdmin.ts). Fire-and-forget so it never delays startup.
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // The public site alone has no database.
+  if (process.env.SHOWCASE === "true") return;
   const { seedAdminOnBoot } = await import("@/lib/auth/seedAdmin");
   void seedAdminOnBoot();
 

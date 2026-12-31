@@ -3,21 +3,30 @@ import { app, BrowserWindow, dialog, Menu, powerSaveBlocker, screen, session, sh
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readdir, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { fingerprintOf } from "../certificate.mjs";
+import { RELAY_URL } from "../relay.mjs";
 import { startStack } from "../stack.mjs";
 
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
+const RELAY_ORIGIN = new URL(RELAY_URL).origin;
 const ALLOWED_PERMISSIONS = new Set(["notifications", "fullscreen", "clipboard-sanitized-write"]);
 const TEXTS = {
   fr: {
     failed: "My Heroes n'a pas pu démarrer.",
     stopped: "My Heroes s'est arrêté de façon inattendue.",
     safe: "Vos parties sont conservées sur ce PC. Relancez le jeu ; si le problème revient, le journal aidera à le comprendre.",
+    join: "Rejoindre la partie d'un ami ?",
+    joinDetail: "Adresse : {address}\n\nAcceptez seulement si un ami vous a envoyé ce lien.",
+    joinYes: "Rejoindre", joinNo: "Annuler",
     restart: "Relancer", log: "Ouvrir le journal", quit: "Quitter",
   },
   en: {
     failed: "My Heroes could not start.",
     stopped: "My Heroes stopped unexpectedly.",
     safe: "Your games are safe on this PC. Restart the game; if the problem comes back, the log will help to understand it.",
+    join: "Join a friend's game?",
+    joinDetail: "Address: {address}\n\nAccept only if a friend sent you this link.",
+    joinYes: "Join", joinNo: "Cancel",
     restart: "Restart", log: "Open the log", quit: "Quit",
   },
 };
@@ -37,6 +46,8 @@ let gameOrigin = "";
 let startUrl = "";
 let quitting = false;
 let awake = null;
+let asking = false;
+let clicked = clickedInvitation();
 // Windows that show a friend's game, with the only address each may visit.
 const friendWindows = new WeakMap();
 
@@ -105,14 +116,70 @@ async function reportFailure(message, detail) {
   app.quit();
 }
 
-/** Address of a friend's game, if this is an invitation to one on a private network. */
+/** Address of a friend's game, if this is an invitation: to a private network, online with a certificate, or through the gateway. */
 function invitationOrigin(url) {
   const target = URL.parse(url);
-  if (target?.protocol !== "http:" || !target.pathname.startsWith("/invitation/")) return null;
+  if (target?.origin === RELAY_ORIGIN) return /^\/rejoindre\/[a-z2-7]{16}$/.test(target.pathname) ? RELAY_ORIGIN : null;
+  if (!target?.pathname.startsWith("/invitation/") || !/^\d+\.\d+\.\d+\.\d+$/.test(target.hostname)) return null;
+  if (target.protocol === "https:") return /^#[\w-]{43}$/.test(target.hash) ? target.origin : null;
   const [first, second] = target.hostname.split(".").map(Number);
   const isPrivate = first === 10 || (first === 172 && second >= 16 && second < 32) || (first === 192 && second === 168)
     || (first === 100 && second >= 64 && second < 128);
-  return isPrivate && /^\d+\.\d+\.\d+\.\d+$/.test(target.hostname) ? target.origin : null;
+  return target.protocol === "http:" && isPrivate ? target.origin : null;
+}
+
+/** Opens an online game. Only the certificate promised by the invitation is accepted. */
+function openOnlineGame(url) {
+  const { origin, hash } = new URL(url);
+  // The gateway has an ordinary certificate, checked as for any site.
+  const promised = origin === RELAY_ORIGIN ? null : hash.slice(1);
+  // One session per certificate: Chromium remembers a refusal for as long as a session
+  // lives, so a wrong link would otherwise block the right one.
+  const own = session.fromPartition(`persist:friend-${promised ?? "passerelle"}`);
+  protectSession(own);
+  if (promised !== null) own.setCertificateVerifyProc(({ certificate }, callback) => {
+    try {
+      callback(fingerprintOf(certificate.data) === promised ? 0 : -2);
+    } catch {
+      callback(-2);
+    }
+  });
+  const child = new BrowserWindow({
+    width: 1280, height: 800, title: "My Heroes", backgroundColor: "#0c0a09",
+    webPreferences: { session: own, sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+  });
+  friendWindows.set(child.webContents, origin);
+  child.loadURL(url).catch((error) => log("online game not opened", error));
+}
+
+/** The invitation clicked in another program, if this launch comes from one. */
+function clickedInvitation() {
+  for (const argument of process.argv) {
+    const link = /^myheroes:\/\/(\d+\.\d+\.\d+\.\d+:\d+)\/([A-Z0-9]+)\/([\w-]{43})\/?$/i.exec(argument);
+    if (link) return `https://${link[1]}/invitation/${link[2]}#${link[3]}`;
+    const room = /^myheroes:\/\/rejoindre\/([a-z2-7]{16})\/?$/i.exec(argument);
+    if (room) return `${RELAY_ORIGIN}/rejoindre/${room[1].toLowerCase()}`;
+  }
+  return null;
+}
+
+const isOnline = (url) => { const origin = invitationOrigin(url); return Boolean(origin) && (origin === RELAY_ORIGIN || origin.startsWith("https:")); };
+
+/** Any web page can hold such a link, so the player always decides. */
+async function askToJoin(url) {
+  // Checked again: it may come from another program.
+  if (typeof url !== "string" || !isOnline(url) || !window || asking || quitting) return;
+  asking = true;
+  try {
+    const text = TEXTS[language()];
+    const { response } = await dialog.showMessageBox(window, {
+      type: "question", title: "My Heroes", message: text.join, detail: text.joinDetail.replace("{address}", new URL(url).host),
+      buttons: [text.joinYes, text.joinNo], defaultId: 0, cancelId: 1, noLink: true,
+    });
+    if (response === 0 && !quitting) openOnlineGame(url);
+  } finally {
+    asking = false;
+  }
 }
 
 // Every page stays inside the game; other sites open in the player's browser.
@@ -129,6 +196,10 @@ app.on("web-contents-created", (_event, contents) => {
   contents.setWindowOpenHandler(({ url }) => {
     const home = friendWindows.get(contents) ?? gameOrigin;
     const isFriend = home === gameOrigin && invitationOrigin(url);
+    if (isFriend && isOnline(url)) {
+      openOnlineGame(url);
+      return { action: "deny" };
+    }
     if (home && (isFriend || URL.parse(url)?.origin === home)) {
       return { action: "allow", overrideBrowserWindowOptions: { width: isFriend ? 1280 : 1100, height: 800, title: "My Heroes" } };
     }
@@ -153,10 +224,14 @@ app.on("web-contents-created", (_event, contents) => {
   });
 });
 
-async function main() {
+function protectSession(target) {
   const isAllowed = (permission, origin) => ALLOWED_PERMISSIONS.has(permission) && URL.parse(origin)?.origin === gameOrigin;
-  session.defaultSession.setPermissionRequestHandler((contents, permission, callback) => callback(isAllowed(permission, contents.getURL())));
-  session.defaultSession.setPermissionCheckHandler((_contents, permission, origin) => isAllowed(permission, origin));
+  target.setPermissionRequestHandler((contents, permission, callback) => callback(isAllowed(permission, contents.getURL())));
+  target.setPermissionCheckHandler((_contents, permission, origin) => isAllowed(permission, origin));
+}
+
+async function main() {
+  protectSession(session.defaultSession);
   await createWindow();
   try {
     await rotateLogs();
@@ -180,6 +255,9 @@ async function main() {
     gameOrigin = new URL(stack.url).origin;
     startUrl = stack.startUrl;
     await window?.loadURL(startUrl);
+    const invitation = clicked;
+    clicked = null;
+    if (invitation) void askToJoin(invitation);
   } catch (error) {
     // Closing the window while the game loads is not a failure.
     if (window && !quitting) {
@@ -189,13 +267,17 @@ async function main() {
   }
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (!app.requestSingleInstanceLock({ invitation: clicked })) {
   app.exit(0);
 } else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, _argv, _directory, data) => {
     if (!window) return;
     if (window.isMinimized()) window.restore();
     window.focus();
+    if (!data?.invitation) return;
+    // Still starting: asked once the game is ready.
+    if (startUrl) void askToJoin(data.invitation);
+    else clicked = data.invitation;
   });
   app.on("window-all-closed", () => app.quit());
   // The database must be closed before the app goes away.

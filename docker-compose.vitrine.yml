@@ -1,0 +1,22 @@
+# Public site + gateway for friends of the Windows app. No database, no Supabase.
+# Put it behind the HTTPS reverse proxy that already serves the domain, with
+# X-Forwarded-For passed on, requests up to 32 MB and a read timeout of 60 s or more.
+services:
+  vitrine:
+    image: ${REGISTRY_IMAGE:-nicthien/my-heroes:latest}
+    container_name: my-heroes-vitrine
+    restart: unless-stopped
+    command: ["node", "passerelle/start.mjs"]
+    ports:
+      # Only the reverse proxy of this server may reach it.
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    environment:
+      SHOWCASE: "true"
+      MIGRATE_ON_BOOT: "false"
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-https://myheroes.nthstudio.eu}
+      # Reverse proxies between the visitors and this container.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-1}
+      # Optional: a direct link to the installer instead of the release page.
+      DOWNLOAD_URL: ${DOWNLOAD_URL:-}
+    mem_limit: 512m
+    cpus: 1

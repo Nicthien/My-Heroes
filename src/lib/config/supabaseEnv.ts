@@ -59,6 +59,11 @@ export function getBrowserTurnstileSiteKey(): string {
   return "";
 }
 
+/** The public site alone, without the online game: it offers the Windows app instead. Server only. */
+export function isShowcase(): boolean {
+  return process.env.SHOWCASE === "true";
+}
+
 /** Windows app only: address that opens the local player's session. Empty on the web. */
 export function getLocalSessionUrl(): string {
   return process.env.LOCAL_SESSION_URL || "";

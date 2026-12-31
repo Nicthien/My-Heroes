@@ -8,6 +8,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { _electron } from "@playwright/test";
+import { friendAddresses } from "../friends.mjs";
+import { createPasserelle } from "../../passerelle/server.mjs";
+import { startStack } from "../stack.mjs";
 
 const work = resolve(import.meta.dirname, "..", "..", ".desktop");
 const appDir = resolve(process.argv[2] ?? join(work, "package", "My Heroes"));
@@ -19,18 +22,25 @@ const step = (text) => console.log(`${(performance.now() / 1000).toFixed(1)}s ${
 const { SystemRoot, TEMP, USERPROFILE, APPDATA, LOCALAPPDATA } = process.env;
 const env = { SystemRoot, windir: SystemRoot, SystemDrive: "C:", TEMP, TMP: TEMP, USERPROFILE, APPDATA, LOCALAPPDATA, PATH: `${SystemRoot}\\System32;${SystemRoot}` };
 
+// The gateway of these checks: nothing goes to the real one.
+const gateway = createPasserelle({ sitePort: 1, siteDir: join(work, "none"), proxies: 0 });
+gateway.listen(0, "localhost");
+await once(gateway, "listening");
+env.MY_HEROES_GATEWAY = `http://localhost:${gateway.address().port}`;
+
 /** Programs still running from the tested folder. */
 const running = () => JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-Command",
   "$d = $env:APP_DIR + '\\'; ConvertTo-Json @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($d) } | ForEach-Object { $_.Name })"],
 { encoding: "utf8", env: { ...process.env, APP_DIR: appDir } }) || "[]");
 
-async function open() {
-  const app = await _electron.launch({ executablePath: exe, args: [`--data-dir=${baseDir}`], env, timeout: 60_000 });
+async function open(...extra) {
+  const app = await _electron.launch({ executablePath: exe, args: [`--data-dir=${baseDir}`, ...extra], env, timeout: 60_000 });
   const page = await app.firstWindow();
   return { app, page };
 }
 const dashboard = async (page) => {
-  await page.waitForURL("**/dashboard", { timeout: 90_000 });
+  // An online game keeps the end of its link in the address.
+  await page.waitForURL(/\/dashboard(#.*)?$/, { timeout: 90_000 });
   await page.getByRole("button", { name: "Nouvelle partie" }).waitFor({ timeout: 30_000 });
 };
 
@@ -133,6 +143,100 @@ await page.evaluate(() => { window.location.href = "/dashboard"; });
 await dashboard(page);
 step("friend invited from the waiting room");
 
+// Online: a second host, whose router and Internet address are replaced by this PC's.
+const [{ address }] = friendAddresses();
+const onlineDir = join(work, "Par Internet appli é");
+await rm(onlineDir, { recursive: true, force: true });
+const online = await startStack({ dataDir: onlineDir, network: {
+  openRouterPort: async (port) => ({ port, address: "", localAddress: address, close: async () => {} }),
+  findPublicAddress: async () => address,
+  relayUrl: env.MY_HEROES_GATEWAY,
+} });
+try {
+  const session = await fetch(online.startUrl, { redirect: "manual" });
+  const cookie = session.headers.getSetCookie().map((entry) => entry.split(";")[0]).join("; ");
+  const encoded = cookie.split("; ").map((entry) => entry.slice(entry.indexOf("=") + 1)).join("").replace("base64-", "");
+  const { access_token: token } = JSON.parse(Buffer.from(encoded, "base64url"));
+  const call = async (path, method) => (await fetch(`${online.supabaseUrl}/local/friends${path}`, { method, headers: { origin: online.url, authorization: `Bearer ${token}` } })).json();
+  await call("/internet/open", "POST");
+  await call("/internet/direct", "POST");
+  let link = null;
+  let relayLink = null;
+  for (let wait = 0; wait < 40 && !(link && relayLink); wait += 1) {
+    await new Promise((done) => setTimeout(done, 250));
+    ({ internet: { link, relayLink } } = await call("", "GET"));
+  }
+  const join = async (text) => {
+    await page.getByRole("button", { name: "Rejoindre un ami" }).click();
+    await page.getByLabel("Lien d'invitation").fill(text);
+    const opened = app.waitForEvent("window");
+    await page.getByRole("button", { name: "Rejoindre", exact: true }).click();
+    const child = await opened;
+    await page.getByRole("button", { name: "Fermer", exact: true }).click();
+    return child;
+  };
+  // Someone who answers in the friend's place has another certificate.
+  const impostor = await join(link.replace(/[\w-]{43}$/, "A".repeat(43)));
+  await impostor.waitForTimeout(2500);
+  assert.equal(await impostor.getByLabel("Pseudo").count(), 0, "a game with another certificate must not open");
+  await impostor.close();
+  const player = await join(link);
+  await player.getByLabel("Pseudo").fill("Max");
+  await player.getByLabel("Code personnel").fill("1234");
+  await player.getByRole("button", { name: "Entrer" }).click();
+  await dashboard(player);
+  assert.match(player.url(), /^https:/);
+  await player.close();
+  step("online game joined, impostor refused");
+  const throughGateway = await join(relayLink);
+  await throughGateway.getByLabel("Pseudo").fill("Max");
+  await throughGateway.getByLabel("Code personnel").fill("1234");
+  await throughGateway.getByRole("button", { name: "Entrer" }).click();
+  await dashboard(throughGateway);
+  assert.equal(await throughGateway.getByTestId("open-in-app").count(), 0, "already in the app");
+  assert.equal(new URL(throughGateway.url()).origin, env.MY_HEROES_GATEWAY);
+  await throughGateway.close();
+  step("game joined through the gateway");
+
+  // The link clicked in another program, as Windows passes it on.
+  const answerWith = (response) => app.evaluate(({ dialog }, answer) => {
+    globalThis.asked = [];
+    dialog.showMessageBox = async (_window, { detail }) => { globalThis.asked.push(detail); return { response: answer }; };
+  }, response);
+  const click = async (text) => assert.equal((await once(spawn(exe, [`--data-dir=${baseDir}`, "--", text], { env, stdio: "ignore" }), "exit"))[0], 0);
+  const questions = async (count) => {
+    for (let wait = 0; wait < 40 && (await app.evaluate(() => globalThis.asked.length)) < count; wait += 1) await page.waitForTimeout(250);
+    return app.evaluate(() => globalThis.asked);
+  };
+  await answerWith(1);
+  const before = app.windows().length;
+  await click(link);
+  assert.match((await questions(1))[0], new RegExp(address.replaceAll(".", "\\.")), "the player must be asked, with the address");
+  for (const trap of ["myheroes://example.com:443/ABCDEFGHJK/" + "A".repeat(43), "myheroes://../../x", `${link}" --inspect=9333`]) await click(trap);
+  await page.waitForTimeout(1000);
+  assert.equal((await questions(1)).length, 1, "anything but an invitation is ignored");
+  assert.equal(app.windows().length, before, "nothing opens when the player declines");
+  await answerWith(0);
+  const [clicked] = await Promise.all([app.waitForEvent("window"), click(link)]);
+  await dashboard(clicked);
+  // The button of a friend's browser.
+  const [moved] = await Promise.all([app.waitForEvent("window"), click(relayLink.replace(/^.*\/rejoindre/, "myheroes://rejoindre"))]);
+  await dashboard(moved);
+  assert.equal(new URL(moved.url()).origin, env.MY_HEROES_GATEWAY);
+  step("links clicked while the game is open");
+
+  await app.close();
+  ({ app, page } = await open("--", link));
+  page.on("pageerror", (error) => errors.push(error.message));
+  await answerWith(0);
+  await dashboard(await app.waitForEvent("window", { timeout: 90_000 }));
+  await dashboard(page);
+  assert.equal((await questions(1)).length, 1);
+  step("link clicked while the game is closed");
+} finally {
+  await online.stop();
+}
+
 const solo = await newGame("solo");
 await page.getByTestId("end-turn").waitFor({ timeout: 60_000 });
 assert.equal(await page.evaluate(async (game) => (await (await fetch(`/api/games/${game}`)).json()).status, solo), "ACTIVE", "a solo game starts by itself");
@@ -185,4 +289,6 @@ step("restarted after being killed");
 await app.close();
 assert.deepEqual(running(), []);
 assert.deepEqual(errors, []);
+gateway.closeAllConnections();
+gateway.close();
 console.log("App check passed.");

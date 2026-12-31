@@ -3,14 +3,20 @@
 import { useState, type FormEvent } from "react";
 import { CornerOrnaments, ParchmentBackground, goldText, ornateFramePolished } from "@/components/game/hud/theme";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { DEFAULT_SITE_ORIGIN } from "@/lib/seo/site";
 import { friendInputClass } from "./friendLinks";
 import { localButtonClass } from "./localService";
 
 const LAST_LINK_KEY = "my-heroes:friends:last-link";
 
-/** Accepts the link as a friend sends it, with or without "http://". */
+/** Accepts the link as a friend sends it: online, or on a private network with or without "http://". */
 function readInvitation(text: string) {
   const link = text.trim();
+  const online = /^myheroes:\/\/(\d+\.\d+\.\d+\.\d+:\d+)\/([A-Z0-9]+)\/([\w-]{43})$/i.exec(link);
+  // The end of the link names the certificate that the friend's game must show.
+  if (online) return `https://${online[1]}/invitation/${online[2]}#${online[3]}`;
+  const gateway = /^(?:https?:\/\/[\w.-]+(?::\d+)?|myheroes:\/)\/rejoindre\/([a-z2-7]{16})\/?$/i.exec(link);
+  if (gateway) return link.startsWith("http") ? link.replace(/\/$/, "") : `${DEFAULT_SITE_ORIGIN}/rejoindre/${gateway[1].toLowerCase()}`;
   try {
     const url = new URL(/^https?:\/\//i.test(link) ? link : `http://${link}`);
     return /^\d+\.\d+\.\d+\.\d+$/.test(url.hostname) && url.port && url.pathname.startsWith("/invitation/") ? url.href : null;
@@ -33,7 +39,7 @@ export function JoinFriend({ onClose }: { onClose: () => void }) {
       return;
     }
     setError("");
-    window.localStorage.setItem(LAST_LINK_KEY, invitation);
+    window.localStorage.setItem(LAST_LINK_KEY, link.trim());
     window.open(invitation, "_blank", "noopener,noreferrer");
   };
 
@@ -56,7 +62,7 @@ export function JoinFriend({ onClose }: { onClose: () => void }) {
             value={link}
             onChange={(event) => setLink(event.target.value)}
             aria-label={t("friends.joinLink")}
-            placeholder="http://192.168.1.20:47600/invitation/..."
+            placeholder={t("friends.joinPlaceholder")}
             className={friendInputClass}
             required
           />

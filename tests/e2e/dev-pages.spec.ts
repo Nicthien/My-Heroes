@@ -329,7 +329,32 @@ test.describe("Smoke — /dev/* preview pages render without errors", () => {
     await expect(page.getByTestId("start-game")).toBeInViewport();
   });
 
-  for (const mode of ["solo", "multi"] as const) {
+  test("the waiting room goes from the web link to the direct one", async ({ page, baseURL }) => {
+    const relayLink = "https://myheroes.nthstudio.eu/rejoindre/abcdefghijklmnop";
+    const link = `myheroes://203.0.113.7:47601/ABCDEFGHJK/${"a".repeat(43)}`;
+    let direct = false;
+    let open = false;
+    await page.addInitScript((key) => {
+      let config: object = {};
+      Object.defineProperty(window, key, { get: () => ({ ...config, localMode: true }), set: (value) => { config = value; } });
+    }, "__MYHEROES_CONFIG__");
+    await page.route("**/local/friends**", (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.endsWith("/internet/open")) open = true;
+      if (pathname.endsWith("/internet/direct")) direct = true;
+      const internet = open ? { status: "open", relayLink, relayLost: false, direct, link: direct ? link : null, reason: null, port: 47601, localAddress: null } : { status: "closed" };
+      return route.fulfill({ json: { open: true, links: [], internet }, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" } });
+    });
+    await page.goto(new URL("/dev/hud?status=pending&seats=4", baseURL!.replace("localhost", "127.0.0.1")).href, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Jouer par Internet" }).click();
+    await expect(page.getByTestId("friends-link-internet")).toHaveValue(relayLink);
+    await expect(page.getByTestId("friends-link-direct")).toHaveCount(0);
+    await page.getByRole("button", { name: "Lien direct vers mon PC" }).click();
+    await expect(page.getByTestId("friends-link-direct")).toHaveValue(link);
+    await expect(page.getByTestId("friends-link-internet")).toHaveValue(relayLink);
+  });
+
+  for (const mode of ["solo", "multi", "internet"] as const) {
     test(`a new ${mode} game asks for the mode first`, async ({ page, baseURL }) => {
       const calls: string[] = [];
       await page.addInitScript((key) => {
@@ -359,7 +384,7 @@ test.describe("Smoke — /dev/* preview pages render without errors", () => {
       await expect(page.getByLabel(mode === "solo" ? "Adversaires" : "Joueurs max")).toBeVisible();
       await page.getByTestId("create-game-submit").click();
       await page.waitForURL("**/game/new-game");
-      expect(calls).toEqual(["/api/games", mode === "solo" ? "/api/games/new-game/start" : "/local/friends/open"]);
+      expect(calls).toEqual(["/api/games", mode === "solo" ? "/api/games/new-game/start" : mode === "multi" ? "/local/friends/open" : "/local/friends/internet/open"]);
     });
   }
 

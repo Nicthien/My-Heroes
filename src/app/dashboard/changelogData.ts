@@ -22,6 +22,25 @@ export interface ChangelogRelease {
 // Newest first.
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.6.0",
+    date: "2026-12-27",
+    summary: "Invitez vos amis par Internet avec un simple lien.",
+    sections: [
+      {
+        category: "added",
+        items: [
+          "**Jouer par Internet** — un lien à envoyer à vos amis : ils jouent dans leur navigateur, sans rien installer et sans réglage de votre box. L'accès se referme quand vous quittez le jeu.",
+          "**Lien direct** — sans passerelle, ou par choix, vos amis entrent directement sur votre PC avec My Heroes installé.",
+          "**Ouvrir dans l'application Windows** — un ami passe de son navigateur à l'application en gardant sa place.",
+        ],
+      },
+      {
+        category: "changed",
+        items: ["**Nouvelle partie** — sous Windows, le jeu propose Solo, Même réseau ou Par Internet."],
+      },
+    ],
+  },
+  {
     version: "1.5.0",
     date: "2026-12-27",
     summary: "Application Windows, campagne solo, quêtes et héros plus variés.",

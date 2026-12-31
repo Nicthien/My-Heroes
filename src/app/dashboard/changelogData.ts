@@ -22,6 +22,24 @@ export interface ChangelogRelease {
 // Newest first.
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.5.1",
+    date: "2026-12-31",
+    summary: "Sièges, combats et parties à plusieurs corrigés, mises à jour de sécurité.",
+    sections: [
+      {
+        category: "fixed",
+        items: [
+          "**Châteaux ennemis** — la garnison d'un château de joueur le défend : il faut la battre pour le capturer.",
+          "**Troupes en plein combat** — un héros ou une garnison qui se bat ne peut plus échanger, recruter ou améliorer ses troupes.",
+          "**Actions simultanées** — deux actions envoyées en même temps ne s'effacent plus.",
+          "**Abandon** — quand un joueur abandonne, les autres jouent bien leur tour.",
+          "**Triche** — les commandes de développement sont refusées aux joueurs, et le lancement d'une partie ne révèle plus le Graal ni les armées adverses.",
+          "**Sécurité** — Next.js et les bibliothèques du jeu sont à jour.",
+        ],
+      },
+    ],
+  },
+  {
     version: "1.5.0",
     date: "2026-12-27",
     summary: "Application Windows, campagne solo, quêtes et héros plus variés.",

@@ -20,6 +20,17 @@ Supabase via one of the options below.
 
 ---
 
+## v1.5.1 - 2026-12-31
+
+- Attach `.desktop/package/My-Heroes-1.5.1-Setup.exe` (`npm run desktop:build`)
+  to the GitHub release, then update the file name in both READMEs.
+- Web server: no migration. The game now relies on a single Next.js process
+  (in-process lock per game), so do not run several app containers.
+- Dependencies: Next.js 16.5.3, sharp 0.35, nodemailer 11, imapflow 2.
+- Game changes: see [`CHANGELOG.md`](CHANGELOG.md).
+
+---
+
 ## v1.5.0 - 2026-12-27
 
 - First Windows release: attach `.desktop/package/My-Heroes-1.5.0-Setup.exe`

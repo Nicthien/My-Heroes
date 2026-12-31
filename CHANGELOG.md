@@ -7,6 +7,11 @@ et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/).
 
 ## [Non publié]
 
+## [1.5.1] - 2026-12-31
+
+Corrections des sièges, des combats et des parties à plusieurs, et mises à jour
+de sécurité.
+
 ### Corrigé
 
 - **Châteaux ennemis** — la garnison d'un château de joueur le défend : il faut

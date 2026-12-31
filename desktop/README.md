@@ -30,6 +30,9 @@ from `package.json`. Needed once in `.desktop/` (ignored by git):
 
 ## Check
 
+Run `npm run desktop:build` first: it also adds `public` and `.next/static` to
+`.next/standalone`, where the checks start the game.
+
 | Command | Proves |
 | --- | --- |
 | `node desktop/check.mjs` | the web gameplay test passes on the local servers |

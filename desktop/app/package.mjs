@@ -100,6 +100,9 @@ function copyGame() {
   copy(join(root, ".next", "static"), join(to, ".next", "static"));
   // Next.js only traces the .node file and leaves out the image library it loads.
   copy(join(root, "node_modules", "@img", "sharp-win32-x64"), join(to, "node_modules", "@img", "sharp-win32-x64"));
+  // The checks in desktop/ start the server from the build itself, which has neither.
+  copy(join(root, "public"), join(from, "public"));
+  copy(join(root, ".next", "static"), join(from, ".next", "static"));
 }
 
 function runPowerShell(script, ...args) {

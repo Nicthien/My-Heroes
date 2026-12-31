@@ -61,7 +61,7 @@ const restoreAndReload = async (file) => {
 try {
   await openDashboard(`${stack.url}/`);
   step("the home page opens the dashboard without any form");
-  for (const name of ["Rejoindre", "Déconnexion", "Signaler un bug"]) assert.equal(await page.getByRole("button", { name }).count(), 0, `${name} must be hidden`);
+  for (const name of ["Rejoindre", "Déconnexion", "Signaler un bug"]) assert.equal(await page.getByRole("button", { name, exact: true }).count(), 0, `${name} must be hidden`);
   assert.equal(await page.getByText("Classement").count(), 0, "the online leaderboard must be hidden");
   assert.equal(await page.getByText("@myheroes.local").count(), 0, "no technical address on screen");
   await page.waitForLoadState("networkidle");

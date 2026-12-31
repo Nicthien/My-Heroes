@@ -161,7 +161,7 @@ export async function createFriends({ dataDir, appPort, sessionUrl, joinAsFriend
     });
   }
 
-  /** Read whole before it is passed on: piping a long encrypted request freezes Node (24.24). */
+  /** Read whole before it is passed on: piping a long encrypted request can freeze Node (seen with 24.24 on Windows). */
   async function readRelayBody(request) {
     if (Number(request.headers["content-length"]) > MAX_RELAY_BYTES) return null;
     const chunks = [];

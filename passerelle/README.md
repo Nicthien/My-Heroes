@@ -6,8 +6,8 @@ opened on the router. The gateway stores nothing: games stay on the host's PC.
 
 - `server.mjs`: the gateway. `start.mjs`: the gateway and the public site together.
 - Host side: `desktop/relay.mjs`. Without a gateway, the app uses a direct link.
-- Check: `npm run build`, copy `public` and `.next/static` into `.next/standalone`,
-  then `node desktop/relay-check.mjs`. It also prints memory and traffic.
+- Check: `npm run desktop:build`, then `node desktop/relay-check.mjs`. It also prints
+  memory and traffic.
 
 ## Deploy
 

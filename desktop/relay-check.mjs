@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { rm } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
@@ -104,7 +105,18 @@ try {
   for (const path of ["/api/supabase/local/session", "/api/supabase/local/saves", "/api/supabase/local/friends", "/api/supabase/auth/v1/%2e%2e/%2e%2e/local/session", "/api/supabase/auth/v1/admin/users", "/api/admin/users"]) {
     assert.equal((await visit(path, { headers: invited })).status, 404, path);
   }
-  assert.equal((await visit("/api/games", { method: "POST", headers: invited, body: "x".repeat(3 * 1024 * 1024) }).catch(() => ({ status: 413 }))).status, 413);
+  // Announced, never sent: the refusal may not wait for the body. Sending it for real
+  // with fetch can freeze Node on a PC whose ad blocker or antivirus filters connections.
+  const announced = await new Promise((done, fail) => {
+    const request = httpRequest(`${url}/api/games`, { method: "POST", timeout: 10_000, headers: { ...invited, "content-length": 3 * 1024 * 1024 } }, (reply) => {
+      done(reply.statusCode);
+      request.destroy();
+    });
+    request.on("timeout", () => request.destroy(new Error("a long request must be refused at once")));
+    request.on("error", fail);
+    request.flushHeaders();
+  });
+  assert.equal(announced, 413);
   assert.equal((await visit("/sw.js", { headers: { ...invited, "service-worker": "script" } })).status, 403);
   step("strangers and curious friends stay out");
 

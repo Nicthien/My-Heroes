@@ -97,8 +97,10 @@ try {
     let week = 2;
     while (getWeekEvent(id, week * 7 + 1) !== event) week += 1;
     await rows(db.from("games").update({ turn_number: week * 7 }).eq("id", id).select("id"));
-    // The AI has nothing to prove here: without movement its turn is short.
+    // The AI must leave the guards alone: its heroes cannot move, and without gold it
+    // cannot recruit another one, who would arrive with a full day of movement.
     await rows(db.from("heroes").update({ movement: 0 }).eq("game_player_id", ai.id).select("id"));
+    await rows(db.from("game_players").update({ gold: 0 }).eq("id", ai.id).select("id"));
     const before = total(await recruits());
     const guardsBefore = await neutralGuards();
     await endTurn();

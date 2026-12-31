@@ -27,6 +27,12 @@ Invitez vos amis par Internet avec un simple lien.
 - **Nouvelle partie** — sous Windows, le jeu propose Solo, Même réseau ou Par
   Internet.
 
+### Corrigé
+
+- **Passage au jour suivant** — revenus, déplacements et croissance de la semaine
+  sont enregistrés ensemble. En cas de panne, le jour ne change pas à moitié :
+  vous pouvez terminer votre tour à nouveau.
+
 ## [1.5.1] - 2026-12-31
 
 Corrections des sièges, des combats et des parties à plusieurs, et mises à jour

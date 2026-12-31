@@ -25,7 +25,9 @@ Supabase via one of the options below.
 - Windows app: friends join online from their browser, through the gateway. Without
   it, a direct link through the player's own router needs the app on both sides. Attach
   `.desktop/package/My-Heroes-1.6.0-Setup.exe` to the GitHub release.
-- Web server: no migration. The site can now present the game and serve as the
+- Web server with online games: one new migration,
+  `20261231000100_apply_day_changes.sql`, required to end a day.
+- The site can now present the game and serve as the
   gateway for the app's online games, without a database: see
   [`passerelle/README.md`](passerelle/README.md).
 

@@ -114,6 +114,9 @@ interface MinimalPlayer {
   resourceBuildings: MinimalResourceBuilding[];
 }
 
+/** One row to change at the end of the day: its id and only the new values. */
+type DayChange = { table: string; row: { id: string } & Record<string, unknown> };
+
 export function completePlayerTurn(
   supabase: SupabaseAdmin,
   gameId: string,
@@ -132,16 +135,17 @@ async function closePlayerTurn(
   // Record the absolute start of this player's turn, so a later CANCEL_END_TURN
   // resumes the timer from the original deadline — the clock keeps running during
   // the waiting window, it does not pause.
-  const { data: gameTimerRow } = await supabase
+  const { data: gameTimerRow, error: timerError } = await supabase
     .from("games")
     .select("current_turn_started_at,turn_number")
     .eq("id", gameId)
     .maybeSingle();
+  if (timerError) throw timerError;
   // The day may have advanced while this call was waiting for its turn.
   if (gameTimerRow && Number(gameTimerRow.turn_number) !== turnNumber) return;
   const turnStartedAt = gameTimerRow?.current_turn_started_at ?? null;
 
-  await supabase.from("turns").upsert({
+  const { error: turnError } = await supabase.from("turns").upsert({
     game_id: gameId,
     game_player_id: gamePlayerId,
     turn_number: turnNumber,
@@ -149,7 +153,30 @@ async function closePlayerTurn(
     is_completed: true,
     started_at: turnStartedAt,
   }, { onConflict: "game_id,game_player_id,turn_number" });
+  if (turnError) throw turnError;
 
+  try {
+    await advanceGame(supabase, gameId, turnNumber, gamePlayerId);
+  } catch (err) {
+    // Nothing of the new day was saved: give the turn back, so that it can be ended again.
+    const { error } = await supabase
+      .from("turns")
+      .update({ is_completed: false })
+      .eq("game_id", gameId)
+      .eq("game_player_id", gamePlayerId)
+      .eq("turn_number", turnNumber);
+    if (error) console.error("reopening the turn failed:", error, { gameId, gamePlayerId });
+    throw err;
+  }
+}
+
+/** Gives the turn to the next player or, once everyone has played, starts the next day. */
+async function advanceGame(
+  supabase: SupabaseAdmin,
+  gameId: string,
+  turnNumber: number,
+  gamePlayerId: string
+): Promise<void> {
   const lifecycle = await evaluateGameLifecycle(supabase, gameId);
   if (lifecycle.status !== "ACTIVE") return;
 
@@ -172,10 +199,11 @@ async function closePlayerTurn(
       .concat(sortedPlayers.slice(0, Math.max(0, currentIndex + 1)))
       .find((player) => !completedPlayerIds.has(player.id));
 
-    await supabase.from("games").update({
+    const { error } = await supabase.from("games").update({
       current_turn_player_id: nextPlayer?.id ?? null,
       current_turn_started_at: new Date().toISOString(),
     }).eq("id", gameId);
+    if (error) throw error;
     return;
   }
 
@@ -191,11 +219,13 @@ async function closePlayerTurn(
   const nextTurnNumber = turnNumber + 1;
   const shouldApplyWeeklyGrowth = isStartOfWeek(nextTurnNumber);
   const weekEvent = getWeekEvent(gameId, nextTurnNumber);
-  const mapState = (game.mapState as Record<string, unknown>) ?? {};
+  let mapState = (game.mapState as Record<string, unknown>) ?? {};
   const signaledLighthouses = (mapState.signaledLighthouses as Record<string, string[]> | undefined) ?? {};
   const mapData = game.mapData as GameMap | undefined;
   const embarkedHeroIds = new Set(((game.boats as Array<{ heroId?: string | null }> | undefined) ?? []).map((boat) => boat.heroId).filter(Boolean));
-  let nextExternalDwellings: ExternalDwellingStateMap | null = null;
+  // The whole day is worked out first, then saved in one go: a failure must not
+  // leave some players paid, or some guards grown, on a day that did not start.
+  const changes: DayChange[] = [];
 
   for (const player of alivePlayers) {
     let goldIncome = 0, woodIncome = 0, oreIncome = 0;
@@ -257,7 +287,7 @@ async function closePlayerTurn(
       sulfurIncome = Math.round(sulfurIncome * aiIncome);
     }
 
-    await updatePlayerResources(supabase, player.id, {
+    const resources: Resources = {
       gold: player.gold + goldIncome,
       wood: player.wood + woodIncome,
       ore: player.ore + oreIncome,
@@ -265,7 +295,7 @@ async function closePlayerTurn(
       crystals: player.crystals + crystalsIncome,
       gems: (player.gems ?? 0) + gemsIncome,
       sulfur: player.sulfur + sulfurIncome,
-    });
+    };
 
     const lighthouseCount = new Set(signaledLighthouses[player.id] ?? []).size;
     let townLighthouseBonus = 0;
@@ -314,26 +344,21 @@ async function closePlayerTurn(
           heroUpdate.mana = Math.min(maxMana, currentMana + dailyRegen);
         }
       }
-      const { error: heroResetError } = await supabase.from("heroes").update(heroUpdate).eq("id", hero.id);
-      if (heroResetError) {
-        // A failed daily reset must not be silent: it leaves the hero with stale (often 0) movement
-        // while the day still advances, so surface it instead of swallowing the error.
-        console.error("heroes daily reset failed:", heroResetError, { heroId: hero.id });
-      }
+      changes.push({ table: "heroes", row: { id: hero.id, ...heroUpdate } });
 
       // First Aid skill : régénération d'armée chaque jour
       const firstAidLvl = skills.first_aid;
       const firstAidPct = firstAidLvl === "expert" ? 15 : firstAidLvl === "advanced" ? 10 : firstAidLvl === "basic" ? 5 : 0;
       if (firstAidPct > 0) {
         for (const army of hero.armies ?? []) {
-          if (!canRegenerateHealth(army.unitType)) continue; // the King never heals
+          if (!army.id || !canRegenerateHealth(army.unitType)) continue; // the King never heals
           const fullHealth = (army.count ?? 0) * (army.maxHealth ?? 0);
           if (fullHealth <= 0) continue;
           const currentHealth = army.health ?? 0;
           if (currentHealth >= fullHealth) continue;
           const heal = Math.floor(fullHealth * firstAidPct / 100);
           const nextHealth = Math.min(fullHealth, currentHealth + heal);
-          await supabase.from("armies").update({ health: nextHealth }).eq("id", army.id);
+          changes.push({ table: "armies", row: { id: army.id, health: nextHealth } });
         }
       }
     }
@@ -341,7 +366,6 @@ async function closePlayerTurn(
     if (shouldApplyWeeklyGrowth) {
       const reservedHeroTemplateIds = new Set(getRecruitedHeroTemplateIds(player.heroes ?? []));
       const RARE_RESOURCES: Array<keyof Resources> = ["mercury", "crystals", "gems", "sulfur"];
-      const bonusRare: Partial<Resources> = {};
       for (const town of player.towns ?? []) {
         const buildings = (town.buildings ?? []) as string[];
         const recruits: Record<string, number> = { ...(town.availableRecruits ?? {}) };
@@ -356,7 +380,7 @@ async function closePlayerTurn(
           if (rule?.weeklyRandomRareResource) {
             const rng = makeRng(`${gameId}:${town.id}:week:${nextTurnNumber}`);
             const resource = RARE_RESOURCES[Math.floor(rng() * RARE_RESOURCES.length)];
-            bonusRare[resource] = (bonusRare[resource] ?? 0) + rule.weeklyRandomRareResource;
+            resources[resource] += rule.weeklyRandomRareResource;
           }
         }
         // Portail d'invocation (Royaume Sous-Roche UNIQUE_4) : tire 50% des unités des demeures externes du joueur vers les recrues de cette ville.
@@ -375,12 +399,8 @@ async function closePlayerTurn(
             recruits[unitType] = (recruits[unitType] ?? 0) + amount;
           }
           if (Object.keys(updates).length > 0) {
-            const nextMapState = {
-              ...mapState,
-              externalDwellings: { ...externalDwellings, ...updates },
-            };
-            await supabase.from("games").update({ map_state: nextMapState }).eq("id", gameId);
-            (mapState as Record<string, unknown>).externalDwellings = nextMapState.externalDwellings;
+            // Saved with the rest of map_state at the end of the day.
+            mapState = { ...mapState, externalDwellings: { ...externalDwellings, ...updates } };
           }
         }
         const townUpdate: Record<string, unknown> = { available_recruits: recruits };
@@ -389,24 +409,10 @@ async function closePlayerTurn(
           for (const entry of offer) reservedHeroTemplateIds.add(entry.templateId);
           townUpdate.tavern_offer = offer;
         }
-        await supabase.from("towns").update(townUpdate).eq("id", town.id);
-      }
-      if (Object.values(bonusRare).some((v) => (v ?? 0) > 0)) {
-        const { data: refreshed } = await supabase
-          .from("game_players")
-          .select("gold,wood,ore,mercury,crystals,gems,sulfur")
-          .eq("id", player.id)
-          .single();
-        if (refreshed) {
-          await updatePlayerResources(supabase, player.id, {
-            mercury: (refreshed.mercury ?? 0) + (bonusRare.mercury ?? 0),
-            crystals: (refreshed.crystals ?? 0) + (bonusRare.crystals ?? 0),
-            gems: (refreshed.gems ?? 0) + (bonusRare.gems ?? 0),
-            sulfur: (refreshed.sulfur ?? 0) + (bonusRare.sulfur ?? 0),
-          });
-        }
+        changes.push({ table: "towns", row: { id: town.id, ...townUpdate } });
       }
     }
+    changes.push({ table: "game_players", row: { id: player.id, ...resources } });
   }
 
   let neutralGrowthChangedMapData = false;
@@ -415,28 +421,35 @@ async function closePlayerTurn(
     // (monster army, guarded mine, gate, neutral town garrison, artifact guard) gains
     // +25%, compounding but capped at ×3 of its base. Counterpart to the soft start from
     // the reduced GUARD_STRENGTH_MULTIPLIER in `neutral-armies.ts`.
-    neutralGrowthChangedMapData = await applyWeeklyNeutralGrowth(supabase, gameId, nextTurnNumber, mapData);
+    neutralGrowthChangedMapData = await applyWeeklyNeutralGrowth(supabase, gameId, nextTurnNumber, mapData, changes);
   }
 
   if (shouldApplyWeeklyGrowth && mapData?.tiles) {
-    nextExternalDwellings = applyExternalDwellingGrowth(mapData, mapState);
+    mapState = { ...mapState, externalDwellings: applyExternalDwellingGrowth(mapData, mapState) };
   }
 
   const firstPlayer = alivePlayers.sort((a, b) => Number(a.turnOrder ?? 0) - Number(b.turnOrder ?? 0))[0];
-  const gameUpdate: Record<string, unknown> = {
+  const gameUpdate: DayChange["row"] = {
+    id: gameId,
     turn_number: nextTurnNumber,
     current_turn_player_id: firstPlayer?.id ?? null,
     current_turn_started_at: new Date().toISOString(),
   };
-  if (nextExternalDwellings) {
-    gameUpdate.map_state = { ...mapState, externalDwellings: nextExternalDwellings };
-  }
+  if (shouldApplyWeeklyGrowth) gameUpdate.map_state = mapState;
   if (neutralGrowthChangedMapData) {
     // Weekly neutral growth scaled mine/artifact guardianPower in the map blob — persist it
-    // so the display source stays in sync with the (already-written) combat-side values.
+    // so the display source stays in sync with the combat-side values.
     gameUpdate.map_data = mapData;
   }
-  await supabase.from("games").update(gameUpdate).eq("id", gameId);
+  changes.push({ table: "games", row: gameUpdate });
+
+  const { data: saved, error: dayError } = await supabase.rpc("apply_day_changes", {
+    p_game_id: gameId,
+    p_turn_number: turnNumber,
+    p_changes: changes,
+  });
+  if (dayError) throw dayError;
+  if (!saved) return; // the day had already advanced
 
   if (shouldApplyWeeklyGrowth && weekEvent !== "calm") {
     await recordGameAction(supabase, {
@@ -528,16 +541,9 @@ function grownCount(count: number, factor: number): number {
 
 type GuardStackRow = { id: string; count: number; health: number; max_health: number };
 
-/** Keeps the whole row, so that every stack can be written back in one request. */
-function growGuardStack(stack: GuardStackRow, factor: number): GuardStackRow {
+function growGuardStack(stack: GuardStackRow, factor: number): Pick<GuardStackRow, "id" | "count" | "health"> {
   const count = grownCount(stack.count, factor);
-  return { ...stack, count, health: count * (stack.max_health ?? 0) };
-}
-
-function groupIdsByValue(values: Map<string, number>): Map<number, string[]> {
-  const groups = new Map<number, string[]>();
-  for (const [id, value] of values) groups.set(value, [...(groups.get(value) ?? []), id]);
-  return groups;
+  return { id: stack.id, count, health: count * (stack.max_health ?? 0) };
 }
 
 /**
@@ -550,6 +556,7 @@ function groupIdsByValue(values: Map<string, number>): Map<number, string[]> {
  *    We scale the table value and MIRROR it back into mapData (by id) so the two can't drift.
  *  - Map-object artifact guards live only in mapData (read by both preview and combat) and
  *    are scaled there too.
+ * The table rows are added to `changes`, saved later with the rest of the day.
  * Returns whether mapData was mutated, so the caller knows to persist `map_data`.
  */
 async function applyWeeklyNeutralGrowth(
@@ -557,61 +564,60 @@ async function applyWeeklyNeutralGrowth(
   gameId: string,
   dayNumber: number,
   mapData: GameMap | undefined,
+  changes: DayChange[],
 ): Promise<boolean> {
   const factor = neutralWeeklyGrowthFactor(dayNumber);
   if (factor <= 1.0001) return false; // ×3 ceiling reached — neutrals no longer grow
 
-  const writes: PromiseLike<unknown>[] = [];
-
   // 1. Wandering / zone / pocket monster armies still alive.
-  const { data: armies } = await supabase
+  const { data: armies, error: armiesError } = await supabase
     .from("neutral_armies")
     .select("id, neutral_army_stacks(*)")
     .eq("game_id", gameId)
     .eq("status", "ACTIVE");
+  if (armiesError) throw armiesError;
   const grownArmyStacks = ((armies ?? []) as Array<{ neutral_army_stacks?: GuardStackRow[] }>)
     .flatMap((army) => (army.neutral_army_stacks ?? []).map((stack) => growGuardStack(stack, factor)));
-  if (grownArmyStacks.length > 0) writes.push(supabase.from("neutral_army_stacks").upsert(grownArmyStacks));
+  for (const row of grownArmyStacks) changes.push({ table: "neutral_army_stacks", row });
 
   // 2. Guarded resource buildings (mines) still in neutral hands. resource_buildings holds
   //    the value the server fights with; we capture each new value to mirror into mapData
   //    (the display source) afterwards so the badge and the fight stay in lockstep.
   const nextBuildingPower = new Map<string, number>();
-  const { data: buildings } = await supabase
+  const { data: buildings, error: buildingsError } = await supabase
     .from("resource_buildings")
     .select("id, guardian_power")
     .eq("game_id", gameId)
     .is("game_player_id", null)
     .gt("guardian_power", 0);
+  if (buildingsError) throw buildingsError;
   for (const building of (buildings ?? []) as Array<{ id: string; guardian_power: number }>) {
     const next = Math.max(1, Math.round((building.guardian_power ?? 0) * factor));
     nextBuildingPower.set(building.id, next);
-  }
-  for (const [power, ids] of groupIdsByValue(nextBuildingPower)) {
-    writes.push(supabase.from("resource_buildings").update({ guardian_power: power }).in("id", ids));
+    changes.push({ table: "resource_buildings", row: { id: building.id, guardian_power: next } });
   }
 
   // 3. Gate guards: scale both the guardian_power budget and any persisted gate_stacks.
-  const { data: gates } = await supabase
+  const { data: gates, error: gatesError } = await supabase
     .from("gates")
     .select("id, guardian_power, gate_stacks(*)")
     .eq("game_id", gameId)
     .is("game_player_id", null)
     .gt("guardian_power", 0);
+  if (gatesError) throw gatesError;
   const neutralGates = (gates ?? []) as Array<{ id: string; guardian_power: number; gate_stacks?: GuardStackRow[] }>;
-  const nextGatePower = new Map(neutralGates.map((gate) => [gate.id, Math.round((gate.guardian_power ?? 0) * factor)]));
-  for (const [power, ids] of groupIdsByValue(nextGatePower)) {
-    writes.push(supabase.from("gates").update({ guardian_power: power }).in("id", ids));
+  for (const gate of neutralGates) {
+    changes.push({ table: "gates", row: { id: gate.id, guardian_power: Math.round((gate.guardian_power ?? 0) * factor) } });
+    for (const stack of gate.gate_stacks ?? []) changes.push({ table: "gate_stacks", row: growGuardStack(stack, factor) });
   }
-  const grownGateStacks = neutralGates.flatMap((gate) => (gate.gate_stacks ?? []).map((stack) => growGuardStack(stack, factor)));
-  if (grownGateStacks.length > 0) writes.push(supabase.from("gate_stacks").upsert(grownGateStacks));
 
   // 4. Neutral town garrisons (stored as a camelCase UnitStack[] jsonb blob).
-  const { data: towns } = await supabase
+  const { data: towns, error: townsError } = await supabase
     .from("towns")
     .select("id, neutral_garrison")
     .eq("game_id", gameId)
     .eq("is_neutral", true);
+  if (townsError) throw townsError;
   for (const town of (towns ?? []) as Array<{ id: string; neutral_garrison?: Array<{ count: number; health?: number; maxHealth?: number }> }>) {
     const garrison = town.neutral_garrison ?? [];
     if (garrison.length === 0) continue;
@@ -619,10 +625,8 @@ async function applyWeeklyNeutralGrowth(
       const count = grownCount(stack.count, factor);
       return { ...stack, count, health: count * (stack.maxHealth ?? stack.health ?? 0) };
     });
-    writes.push(supabase.from("towns").update({ neutral_garrison: grown }).eq("id", town.id));
+    changes.push({ table: "towns", row: { id: town.id, neutral_garrison: grown } });
   }
-
-  await Promise.all(writes);
 
   // 5. mapData pass: mirror the new mine power into the display source, and grow map-object
   //    artifact guards (which live only in mapData, read by both their preview and combat).
@@ -649,15 +653,6 @@ async function applyWeeklyNeutralGrowth(
   }
 
   return mapDataChanged;
-}
-
-async function updatePlayerResources(
-  supabase: SupabaseAdmin,
-  playerId: string,
-  resources: Partial<Resources>
-) {
-  const { error } = await supabase.from("game_players").update(resources).eq("id", playerId);
-  if (error) throw error;
 }
 
 function applyExternalDwellingGrowth(mapData: GameMap, mapState: Record<string, unknown>): ExternalDwellingStateMap {

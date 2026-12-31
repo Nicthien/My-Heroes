@@ -38,6 +38,10 @@ export const CHANGELOG: ChangelogRelease[] = [
         category: "changed",
         items: ["**Nouvelle partie** — sous Windows, le jeu propose Solo, Même réseau ou Par Internet."],
       },
+      {
+        category: "fixed",
+        items: ["**Passage au jour suivant** — une panne ne peut plus laisser un jour à moitié enregistré : terminez simplement votre tour à nouveau."],
+      },
     ],
   },
   {

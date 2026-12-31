@@ -1,7 +1,7 @@
 // Runs the unmodified web game on one Windows PC: PostgreSQL, PostgREST, the
 // local gateway and the standalone Next.js server. No Docker, no internet.
 import { spawn } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { once } from "node:events";
 import { closeSync, existsSync, openSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -15,13 +15,20 @@ import { createGateway, sessionCookies, signJwt } from "./gateway.mjs";
 const HOST = "127.0.0.1";
 const root = resolve(import.meta.dirname, "..");
 
-async function freePort() {
+const isFree = (port) => new Promise((done) => {
   const server = createServer();
-  server.listen(0, HOST);
-  await once(server, "listening");
-  const { port } = server.address();
-  await new Promise((done) => server.close(done));
-  return port;
+  server.once("error", () => done(false));
+  server.listen(port, HOST, () => server.close(() => done(true)));
+});
+
+// Not left to Windows: it would pick from the ports it lends to every program's own
+// connections (49152 and up), and another one could take it before ours starts.
+async function freePort() {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const port = randomInt(20_000, 47_000);
+    if (await isFree(port)) return port;
+  }
+  throw new Error("no free port on this PC");
 }
 
 // The browser stores the player's display settings per address, so the port must

@@ -9,6 +9,7 @@ import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { createPasserelle, roomOf } from "../passerelle/server.mjs";
+import { DOWNLOAD_PAGE } from "../src/lib/seo/site.ts";
 import { friendAddresses } from "./friends.mjs";
 import { startStack } from "./stack.mjs";
 
@@ -61,7 +62,8 @@ try {
   const outside = [];
   site.on("request", (request) => { if (!request.url().startsWith(url) && !request.url().startsWith("data:") && !isAdded(request.url())) outside.push(request.url()); });
   await site.goto(url);
-  await site.getByRole("link", { name: "Télécharger pour Windows" }).waitFor();
+  const download = site.getByRole("link", { name: "Télécharger pour Windows" });
+  assert.equal(await download.getAttribute("href"), DOWNLOAD_PAGE);
   assert.equal(await site.getByRole("link", { name: "Jouer gratuitement" }).count(), 0);
   await site.waitForTimeout(1000);
   await site.screenshot({ path: join(shots, "15-vitrine.png") });

@@ -28,7 +28,9 @@ SAUVE=/opt/my-heroes/bascule          # sauvegardes et anciens réglages
 
 ## Avant de commencer
 
-- [ ] La version Windows est publiée, et le site renvoie vers elle.
+- [ ] La version Windows est publiée sur
+      [NTH-Studio/Downloads](https://github.com/NTH-Studio/Downloads/releases), où le
+      site renvoie les joueurs.
 - [ ] Les joueurs sont prévenus et la date annoncée est passée.
 - [ ] L'image `$IMAGE` est sur Docker Hub, ou copiée sur le VPS
       (`docker save` puis `docker load`).

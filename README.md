@@ -14,7 +14,7 @@ My Heroes est un jeu de strategie au tour par tour ou les joueurs explorent une 
 
 ## Jouer sous Windows
 
-Telechargez `My-Heroes-1.6.0-Setup.exe` depuis la [derniere version publiee](https://github.com/Nicthien/My-Heroes/releases/latest) et lancez-le. Rien d'autre n'est a installer, et le jeu fonctionne sans Internet. Pour jouer a plusieurs : [Jouer entre amis](desktop/JOUER-ENTRE-AMIS.md).
+Telechargez `My-Heroes-1.6.0-Setup.exe` depuis la [page de telechargement](https://github.com/NTH-Studio/Downloads/releases) et lancez-le. Rien d'autre n'est a installer, et le jeu fonctionne sans Internet. Pour jouer a plusieurs : [Jouer entre amis](desktop/JOUER-ENTRE-AMIS.md).
 
 ## Site public et guide
 

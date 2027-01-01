@@ -2,6 +2,7 @@
 // else. The router is replaced: nothing is opened to the real Internet.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { request as httpsRequest } from "node:https";
 import { connect as connectPlain } from "node:net";
@@ -17,6 +18,10 @@ const step = (text) => console.log(`${(performance.now() / 1000).toFixed(1)}s ${
 // This PC's own address stands for the public one; attacks come from 127.0.0.1.
 const [{ address }] = friendAddresses();
 const STRANGER = "127.0.0.1";
+// Always the same address, since the door counts per address, and each time another port:
+// a connection that Windows refuses here would pass for one that the door hung up on.
+const comingFrom = (from) => ({ host: from, localAddress: from, localPort: randomInt(20_000, 47_000) });
+const neverLeft = (error) => error.syscall === "connect" && ["EADDRINUSE", "EADDRNOTAVAIL"].includes(error.code);
 const router = { opened: 0, closed: 0 };
 const network = {
   openRouterPort: async (port) => {
@@ -55,12 +60,12 @@ try {
   step("host waiting, link shown");
 
   /** Status of the reply, or "hung up" when the door says nothing. */
-  const knock = (path, { from = STRANGER, method = "GET", headers = {}, body } = {}) => new Promise((done) => {
-    const request = httpsRequest({ host: from, port, path, method, headers, rejectUnauthorized: false, agent: false }, (reply) => {
+  const knock = (path, { from = STRANGER, method = "GET", headers = {}, body } = {}) => new Promise((done, fail) => {
+    const request = httpsRequest({ ...comingFrom(from), port, path, method, headers, rejectUnauthorized: false, agent: false }, (reply) => {
       reply.resume();
       done(reply.statusCode);
     });
-    request.on("error", () => done("hung up"));
+    request.on("error", (error) => (neverLeft(error) ? fail(error) : done("hung up")));
     request.end(body);
   });
   for (const path of ["/", "/dashboard", "/invitation", "/invitation/", "/api/games", "/api/games/open", "/_next/image?url=%2Flogo_nthstudio.png&w=64&q=75", "/favicon.ico", "/assets/sprites/units/angel.webp", `/invitation/${code}/..`, `/invitation/x?code=${code}`]) {
@@ -68,13 +73,13 @@ try {
   }
   assert.equal(await knock(`/invitation/${code}`, { method: "POST" }), "hung up");
   assert.equal(await knock("/invitation/join", { method: "POST", headers: { "content-type": "application/json", origin: `https://${STRANGER}:${port}` }, body: JSON.stringify({ code, name: "Intrus", secret: "abcdef" }) }), "hung up");
-  const plain = await new Promise((done) => {
-    const socket = connectPlain(Number(port), STRANGER, () => socket.write(`GET /invitation/${code} HTTP/1.1\r\nHost: ${STRANGER}\r\n\r\n`));
+  const plain = await new Promise((done, fail) => {
+    const socket = connectPlain({ ...comingFrom(STRANGER), port }, () => socket.write(`GET /invitation/${code} HTTP/1.1\r\nHost: ${STRANGER}\r\n\r\n`));
     let text = "";
-    socket.on("data", (chunk) => { text += chunk.toString("latin1"); }).on("error", () => {}).on("close", () => done(text));
+    socket.on("data", (chunk) => { text += chunk.toString("latin1"); }).on("error", (error) => neverLeft(error) && fail(error)).on("close", () => done(text));
   });
   assert.doesNotMatch(plain, /HTTP|invitation/, "nothing is ever sent in clear");
-  const old = await new Promise((done) => connectSecure({ host: STRANGER, port, rejectUnauthorized: false, maxVersion: "TLSv1.2" }, () => done("accepted")).on("error", () => done("refused")));
+  const old = await new Promise((done, fail) => connectSecure({ ...comingFrom(STRANGER), port, rejectUnauthorized: false, maxVersion: "TLSv1.2" }, () => done("accepted")).on("error", (error) => (neverLeft(error) ? fail(error) : done("refused"))));
   assert.equal(old, "refused");
   step("strangers see nothing");
 
@@ -118,12 +123,15 @@ try {
   step("an invited friend cannot reach the host's session, saves or accounts");
 
   // A crowd of silent visitors: they are limited, then dropped, and the game goes on.
+  let missing = 0;
   const crowd = Array.from({ length: 80 }, (_, index) => (index % 2
-    ? connectPlain(Number(port), STRANGER)
-    : connectSecure({ host: STRANGER, port, rejectUnauthorized: false })).on("error", () => {}).resume());
+    ? connectPlain({ ...comingFrom(STRANGER), port })
+    : connectSecure({ ...comingFrom(STRANGER), port, rejectUnauthorized: false })).on("error", (error) => { missing += neverLeft(error) ? 1 : 0; }).resume());
   const staying = () => crowd.filter((socket) => !socket.closed && !socket.destroyed).length;
   // Well before silence alone gets them dropped, after ten seconds.
   for (let wait = 0; wait < 28 && staying() > 41; wait += 1) await new Promise((done) => setTimeout(done, 250));
+  // Two of them may pick the same port.
+  assert.ok(missing <= 3, `visitors that never left: ${missing}`);
   assert.ok(staying() <= 41, `one address may not fill the door: ${staying()}`);
   assert.equal(await friend.evaluate(async (id) => (await fetch(`/api/games/${id}/sync`)).status, game), 200);
   await new Promise((done) => setTimeout(done, 13_000));

@@ -40,7 +40,7 @@ export const CHANGELOG: ChangelogRelease[] = [
       },
       {
         category: "fixed",
-        items: ["**Passage au jour suivant** — une panne ne peut plus laisser un jour à moitié enregistré : terminez simplement votre tour à nouveau.", "**Erreurs serveur sous Windows** — sur certains PC, des actions échouaient au hasard : c'est corrigé."],
+        items: ["**Passage au jour suivant** — une panne ne peut plus laisser un jour à moitié enregistré : terminez simplement votre tour à nouveau.", "**Erreurs serveur sous Windows** — sur certains PC, des actions échouaient au hasard : c'est corrigé.", "**Pseudo effacé** — un pseudo tapé avant la fin du chargement de la page d'invitation ne disparaît plus."],
       },
     ],
   },

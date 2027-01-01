@@ -34,6 +34,8 @@ Invitez vos amis par Internet avec un simple lien.
   vous pouvez terminer votre tour à nouveau.
 - **Erreurs serveur sous Windows** — sur certains PC, des actions échouaient au
   hasard, car le jeu et sa base de données ne pouvaient plus ouvrir de connexion.
+- **Pseudo effacé** — un ami qui tapait son pseudo avant la fin du chargement de la
+  page d'invitation le voyait disparaître.
 
 ## [1.5.1] - 2026-12-31
 

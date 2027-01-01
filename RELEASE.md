@@ -26,9 +26,11 @@ Supabase via one of the options below.
   it, a direct link through the player's own router needs the app on both sides.
 - Installers are now published in [NTH-Studio/Downloads](https://github.com/NTH-Studio/Downloads/releases),
   next to other apps: attach `.desktop/package/My-Heroes-1.6.0-Setup.exe` to a release
-  whose title and tag name My Heroes, for example `my-heroes-v1.6.0`. The site, the
-  invitation page and both READMEs link to the list of releases, never to
-  `/releases/latest`, which may be another app. The app itself does not check for updates.
+  whose title and tag name My Heroes, for example `my-heroes-v1.6.0`. The site and the
+  invitation page link to the list of releases, never to `/releases/latest`, which may
+  be another app. The app itself does not check for updates.
+- Once 1.6.0 is published there, switch the download line of both READMEs to that list.
+  Until then they keep pointing to 1.5.0, the last installer players can download.
 - Web server with online games: one new migration,
   `20261231000100_apply_day_changes.sql`, required to end a day.
 - The site can now present the game and serve as the

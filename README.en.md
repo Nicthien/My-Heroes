@@ -24,7 +24,7 @@ screens are excluded from search indexing.
 
 ## Play on Windows
 
-Download `My-Heroes-1.6.0-Setup.exe` from the [download page](https://github.com/NTH-Studio/Downloads/releases) and run it. Nothing else to install, and the game works offline.
+Download `My-Heroes-1.5.0-Setup.exe` from the [latest release](https://github.com/Nicthien/My-Heroes/releases/latest) and run it. Nothing else to install, and the game works offline.
 
 ## Prerequisites
 

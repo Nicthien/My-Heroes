@@ -32,6 +32,8 @@ Invitez vos amis par Internet avec un simple lien.
 - **Passage au jour suivant** — revenus, déplacements et croissance de la semaine
   sont enregistrés ensemble. En cas de panne, le jour ne change pas à moitié :
   vous pouvez terminer votre tour à nouveau.
+- **Erreurs serveur sous Windows** — sur certains PC, des actions échouaient au
+  hasard, car le jeu et sa base de données ne pouvaient plus ouvrir de connexion.
 
 ## [1.5.1] - 2026-12-31
 

@@ -3,6 +3,11 @@
 // src/lib/auth/seedAdmin.ts). Fire-and-forget so it never delays startup.
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // In the Windows app, the game and its database talk through 127.0.0.1 all the time.
+  if (process.env.LOCAL_SESSION_URL) {
+    const { varyLoopbackSource } = await import("@/lib/net/loopback-source.mjs");
+    varyLoopbackSource();
+  }
   // The public site alone has no database.
   if (process.env.SHOWCASE === "true") return;
   const { seedAdminOnBoot } = await import("@/lib/auth/seedAdmin");

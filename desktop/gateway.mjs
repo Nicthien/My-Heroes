@@ -381,6 +381,7 @@ export function createGateway({ database, jwtSecret, restPort, appUrl, tempDir }
       send(error.status ?? 500, { code: error.status ?? 500, error_code: error.code ?? "unexpected_failure", msg: error.status ? error.message : "Internal error" });
     }
   });
+  server.keepAliveTimeout = 65_000;
   // Set by the launcher once the game server is ready.
   server.friends = null;
   server.joinAsFriend = auth.joinAsFriend;

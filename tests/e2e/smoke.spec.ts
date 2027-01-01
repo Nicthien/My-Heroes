@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.describe("Smoke — auth pages render", () => {
   test("root renders the public landing page", async ({ page }) => {

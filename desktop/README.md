@@ -42,6 +42,7 @@ Run `npm run desktop:build` first: it also adds `public` and `.next/static` to
 | `npx tsx desktop/campaign-check.mjs` | campaign missions, starting bonuses, victory, and every kind of quest on the local database |
 | `node desktop/saves-check.mjs` | saves, restore, crash and power cut |
 | `node desktop/friends-check.mjs` | two players, closed doors, restart. Needs a network |
+| `node desktop/loopback-check.mjs` | local connections still open on a PC where Windows always gives the same port |
 | `node desktop/router-check.mjs` | opening and closing a port, on a pretend router |
 | `node desktop/relay-check.mjs` | online play through a gateway started on this PC, its traffic and memory |
 | `node desktop/internet-check.mjs` | online play by direct link, and what a stranger can reach. Opens nothing to the Internet |

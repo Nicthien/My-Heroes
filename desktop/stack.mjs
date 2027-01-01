@@ -11,6 +11,7 @@ import { pathToFileURL } from "node:url";
 import { startDatabase } from "./database.mjs";
 import { createFriends } from "./friends.mjs";
 import { createGateway, sessionCookies, signJwt } from "./gateway.mjs";
+import { varyLoopbackSource } from "../src/lib/net/loopback-source.mjs";
 
 const HOST = "127.0.0.1";
 const root = resolve(import.meta.dirname, "..");
@@ -112,6 +113,7 @@ export async function startStack({
   onFriends,
   network,
 }) {
+  varyLoopbackSource();
   const unlock = await lockDataDir(dataDir);
   await mkdir(join(dataDir, "logs"), { recursive: true });
   const secrets = await loadSecrets(dataDir);
@@ -192,6 +194,8 @@ export async function startStack({
         NEXT_TELEMETRY_DISABLED: "1",
         HOSTNAME: HOST,
         PORT: String(appPort),
+        // Browsers open fewer connections when they can keep the ones they have.
+        KEEP_ALIVE_TIMEOUT: "65000",
         APP_PUBLIC_URL: url,
         LOCAL_SESSION_URL: startUrl,
         SUPABASE_URL: supabaseUrl,

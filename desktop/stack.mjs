@@ -24,7 +24,7 @@ const isFree = (port) => new Promise((done) => {
 
 // Not left to Windows: it would pick from the ports it lends to every program's own
 // connections (49152 and up), and another one could take it before ours starts.
-async function freePort() {
+export async function freePort() {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const port = randomInt(20_000, 47_000);
     if (await isFree(port)) return port;

@@ -5,22 +5,18 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
-import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
 import { createPasserelle, roomOf } from "../passerelle/server.mjs";
 import { DOWNLOAD_PAGE } from "../src/lib/seo/site.ts";
 import { friendAddresses } from "./friends.mjs";
-import { startStack } from "./stack.mjs";
+import { freePort, startStack } from "./stack.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const dataDir = join(root, ".desktop", "Passerelle é");
 const shots = join(root, ".desktop", "shots");
 const step = (text) => console.log(`${(performance.now() / 1000).toFixed(1)}s ${text}`);
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
-const freePort = () => new Promise((done) => {
-  const server = createServer().listen(0, "127.0.0.1", () => { const { port } = server.address(); server.close(() => done(port)); });
-});
 const [port, sitePort] = [await freePort(), await freePort()];
 const url = `http://localhost:${port}`;
 let gateway = null;
